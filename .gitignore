@@ -1,0 +1,4 @@
+target/
+platforms/macos/packaging/build/
+node_modules/
+signing.local.toml
