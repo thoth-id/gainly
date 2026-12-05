@@ -1,0 +1,42 @@
+# Single source for names and identifiers (ADR-0008).
+# Run `python3 scripts/brand.py` after editing; it rewrites the generated files.
+# [display] values can change in any release. [identity] values are frozen:
+# changing them is a migration.
+
+[display]
+product_name = "Gainly"
+manufacturer = "Gainly"
+mic_name = "Virtual Chat"
+mic_feed_name = "Virtual Chat Feed"
+output_name = "Virtual Output"
+output_tap_name = "Virtual Output Tap"
+alerts_name = "Virtual Alerts"
+alerts_tap_name = "Virtual Alerts Tap"
+stream_name = "Virtual Stream"
+stream_feed_name = "Virtual Stream Feed"
+streamdeck_plugin_name = "Gainly"
+streamdeck_category = "Gainly"
+
+[identity]
+app_bundle_id = "br.dev.thoth.gainly"
+driver_bundle_id = "br.dev.thoth.gainly.driver"
+driver_bundle_name = "GainlyAudio.driver"
+driver_factory_uuid = "D91EA88B-194A-428A-80AE-4BA8C39D8F4C"
+driver_entry_point = "GainlyAudioEntryPoint"
+driver_clock_domain = 0x6D787230
+mic_uid = "br.dev.thoth.gainly.device.mic"
+mic_feed_uid = "br.dev.thoth.gainly.device.mic.feed"
+output_uid = "br.dev.thoth.gainly.device.output"
+output_tap_uid = "br.dev.thoth.gainly.device.output.tap"
+alerts_uid = "br.dev.thoth.gainly.device.alerts"
+alerts_tap_uid = "br.dev.thoth.gainly.device.alerts.tap"
+stream_uid = "br.dev.thoth.gainly.device.stream"
+stream_feed_uid = "br.dev.thoth.gainly.device.stream.feed"
+streamdeck_plugin_uuid = "br.dev.thoth.gainly"
+support_dir_name = "br.dev.thoth.gainly"
+# Lowercase word behind the token cookie, env var prefix, Discord nonce prefix and the page
+# attribute set by Pause media. It must stay unique among software on 127.0.0.1.
+code_name = "gainly"
+
+[api]
+port = 47811

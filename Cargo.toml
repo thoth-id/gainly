@@ -1,0 +1,56 @@
+[workspace]
+resolver = "3"
+members = ["crates/*"]
+exclude = ["crates/apps", "crates/features", "crates/platforms"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[workspace.dependencies]
+assert_no_alloc = "1.1.2"
+block2 = "0.6.2"
+axum = { version = "0.8", features = ["ws"] }
+objc2 = "0.6.5"
+objc2-app-kit = { version = "0.3.2", default-features = false }
+objc2-av-foundation = "0.3.2"
+objc2-core-audio = "0.3.2"
+objc2-core-audio-types = "0.3.2"
+objc2-core-foundation = "0.3.2"
+objc2-core-graphics = "0.3.2"
+objc2-core-media = "0.3.2"
+objc2-core-video = "0.3.2"
+objc2-foundation = "0.3.2"
+objc2-image-io = "0.3.2"
+objc2-io-bluetooth = "0.3.2"
+objc2-io-surface = "0.3.2"
+objc2-metal = "0.3.2"
+objc2-quartz-core = { version = "0.3.2", default-features = false }
+objc2-screen-capture-kit = "0.3.2"
+rtrb = "0.4.1"
+rubato = { version = "5.1.0", default-features = false }
+rust-embed = { version = "8", features = ["interpolate-folder-path", "mime-guess"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+thiserror = "2"
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "sync", "time", "signal"] }
+tracing = "0.1"
+tracing-appender = "0.2"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+ts-rs = "11"
+uuid = { version = "1", features = ["v4"] }
+wgpu = { version = "=31.0.1", default-features = false, features = ["metal", "wgsl"] }
+
+branding = { path = "crates/branding" }
+
+# A panic inside a Core Audio callback must not unwind into C++ (ADR-0003: panic = abort).
+[profile.dev]
+panic = "abort"
+
+[profile.release]
+panic = "abort"
+
+# The one-hour drift simulation runs thousands of resampler blocks.
+[profile.test]
+opt-level = 3
