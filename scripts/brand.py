@@ -243,6 +243,8 @@ def web_brand(b: dict) -> str:
 
 
 OUTPUTS = {
+    "platforms/macos/audio-driver/generated/branding.h": driver_header,
+    "platforms/macos/audio-driver/generated/Info.plist": driver_plist,
     "crates/branding/src/lib.rs": rust_consts,
 }
 
