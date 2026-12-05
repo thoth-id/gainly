@@ -43,6 +43,7 @@ uuid = { version = "1", features = ["v4"] }
 wgpu = { version = "=31.0.1", default-features = false, features = ["metal", "wgsl"] }
 
 branding = { path = "crates/branding" }
+model = { path = "crates/model" }
 
 # A panic inside a Core Audio callback must not unwind into C++ (ADR-0003: panic = abort).
 [profile.dev]
