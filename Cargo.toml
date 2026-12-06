@@ -43,6 +43,7 @@ uuid = { version = "1", features = ["v4"] }
 wgpu = { version = "=31.0.1", default-features = false, features = ["metal", "wgsl"] }
 
 audio = { path = "crates/audio" }
+api = { path = "crates/api" }
 branding = { path = "crates/branding" }
 model = { path = "crates/model" }
 platform = { path = "crates/platform" }
