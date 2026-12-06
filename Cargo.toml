@@ -42,6 +42,7 @@ ts-rs = "11"
 uuid = { version = "1", features = ["v4"] }
 wgpu = { version = "=31.0.1", default-features = false, features = ["metal", "wgsl"] }
 
+audio = { path = "crates/audio" }
 branding = { path = "crates/branding" }
 model = { path = "crates/model" }
 platform = { path = "crates/platform" }
