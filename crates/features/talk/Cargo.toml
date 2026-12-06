@@ -1,0 +1,13 @@
+[package]
+name = "feature-talk"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+control.workspace = true
+model.workspace = true
+
+[dev-dependencies]
+control = { workspace = true, features = ["testing"] }
+tokio.workspace = true

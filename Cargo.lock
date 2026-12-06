@@ -412,6 +412,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "feature-talk"
+version = "0.1.0"
+dependencies = [
+ "control",
+ "model",
+ "tokio",
+]
+
+[[package]]
 name = "foldhash"
 version = "0.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
