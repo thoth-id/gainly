@@ -46,6 +46,7 @@ audio = { path = "crates/audio" }
 branding = { path = "crates/branding" }
 model = { path = "crates/model" }
 platform = { path = "crates/platform" }
+video = { path = "crates/video" }
 
 # A panic inside a Core Audio callback must not unwind into C++ (ADR-0003: panic = abort).
 [profile.dev]
