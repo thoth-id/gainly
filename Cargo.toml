@@ -45,6 +45,7 @@ wgpu = { version = "=31.0.1", default-features = false, features = ["metal", "wg
 audio = { path = "crates/audio" }
 api = { path = "crates/api" }
 branding = { path = "crates/branding" }
+control = { path = "crates/control" }
 model = { path = "crates/model" }
 platform = { path = "crates/platform" }
 platform-macos = { path = "crates/platforms/macos" }
