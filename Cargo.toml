@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/*"]
+members = ["crates/*", "crates/platforms/macos"]
 exclude = ["crates/apps", "crates/features", "crates/platforms"]
 
 [workspace.package]
@@ -47,6 +47,7 @@ api = { path = "crates/api" }
 branding = { path = "crates/branding" }
 model = { path = "crates/model" }
 platform = { path = "crates/platform" }
+platform-macos = { path = "crates/platforms/macos" }
 video = { path = "crates/video" }
 
 # A panic inside a Core Audio callback must not unwind into C++ (ADR-0003: panic = abort).
