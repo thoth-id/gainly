@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/*", "crates/features/discord", "crates/features/media", "crates/features/now-playing", "crates/features/soundboard", "crates/features/talk", "crates/features/video", "crates/platforms/macos"]
+members = ["crates/*", "crates/apps/macos", "crates/features/discord", "crates/features/media", "crates/features/now-playing", "crates/features/soundboard", "crates/features/talk", "crates/features/video", "crates/platforms/macos"]
 exclude = ["crates/apps", "crates/features", "crates/platforms"]
 
 [workspace.package]
