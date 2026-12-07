@@ -454,6 +454,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "feature-video"
+version = "0.1.0"
+dependencies = [
+ "branding",
+ "control",
+ "model",
+ "platform",
+ "serde_json",
+ "tokio",
+ "tracing",
+ "video",
+]
+
+[[package]]
 name = "foldhash"
 version = "0.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"

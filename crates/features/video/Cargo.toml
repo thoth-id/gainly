@@ -1,0 +1,17 @@
+[package]
+name = "feature-video"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+branding.workspace = true
+control.workspace = true
+model.workspace = true
+platform.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+video.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true
