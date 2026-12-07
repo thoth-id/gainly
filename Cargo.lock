@@ -412,6 +412,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "feature-discord"
+version = "0.1.0"
+dependencies = [
+ "branding",
+ "control",
+ "model",
+ "serde_json",
+ "tokio",
+ "tracing",
+]
+
+[[package]]
 name = "feature-media"
 version = "0.1.0"
 dependencies = [
