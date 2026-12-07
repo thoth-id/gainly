@@ -412,6 +412,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "feature-media"
+version = "0.1.0"
+dependencies = [
+ "control",
+ "model",
+ "platform",
+ "tokio",
+]
+
+[[package]]
 name = "feature-talk"
 version = "0.1.0"
 dependencies = [
