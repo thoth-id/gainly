@@ -422,6 +422,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "feature-now-playing"
+version = "0.1.0"
+dependencies = [
+ "control",
+ "model",
+ "platform",
+ "tokio",
+ "tracing",
+]
+
+[[package]]
 name = "feature-talk"
 version = "0.1.0"
 dependencies = [
