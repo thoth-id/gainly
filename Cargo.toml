@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/*", "crates/features/media", "crates/features/now-playing", "crates/features/talk", "crates/platforms/macos"]
+members = ["crates/*", "crates/features/media", "crates/features/now-playing", "crates/features/soundboard", "crates/features/talk", "crates/platforms/macos"]
 exclude = ["crates/apps", "crates/features", "crates/platforms"]
 
 [workspace.package]
@@ -48,6 +48,7 @@ branding = { path = "crates/branding" }
 control = { path = "crates/control" }
 feature-media = { path = "crates/features/media" }
 feature-now-playing = { path = "crates/features/now-playing" }
+feature-soundboard = { path = "crates/features/soundboard" }
 feature-talk = { path = "crates/features/talk" }
 model = { path = "crates/model" }
 platform = { path = "crates/platform" }

@@ -1,0 +1,16 @@
+[package]
+name = "feature-soundboard"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+audio.workspace = true
+control.workspace = true
+model.workspace = true
+platform.workspace = true
+tracing.workspace = true
+
+[dev-dependencies]
+control = { workspace = true, features = ["testing"] }
+tokio.workspace = true
