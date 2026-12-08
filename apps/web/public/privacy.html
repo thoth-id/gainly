@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Gainly Privacy Policy</title>
+<link rel="icon" href="icon.svg">
+<style>:root{color-scheme:light dark}body{font:16px/1.6 -apple-system,'IBM Plex Sans',Helvetica,Arial,sans-serif;max-width:46rem;margin:3rem auto;padding:0 1.25rem}h1{font-size:1.8rem;margin-bottom:.25rem}h2{font-size:1.2rem;margin-top:2rem}code{font:.9em ui-monospace,Menlo,monospace}nav{margin-top:3rem;font-size:.9rem}</style>
+<body>
+<h1>Gainly Privacy Policy</h1>
+<p>Last updated: December 7, 2026</p>
+<p>Gainly is a self-hosted audio and video mixer that runs entirely on your own Mac. This policy explains what data Gainly handles and where it goes.</p>
+<h2>Summary</h2>
+<p>Gainly does not collect, sell or share your data. It has no accounts, no analytics, no telemetry and no crash reporting. Everything it stores stays on your Mac.</p>
+<h2>Data stored on your Mac</h2>
+<p>Gainly keeps these files on your computer, readable only by your macOS user:</p>
+<ul><li>Settings: channels, mixes, devices, scenes and other preferences (<code>~/Library/Application Support/br.dev.thoth.gainly/state.json</code>).</li><li>An access token for its local control page and Stream Deck plugin (<code>token</code> in the same folder).</li><li>Soundboard sounds and images you add.</li><li>Discord connection details, if you set them up: your Discord application's Client ID and Client Secret, and the access and refresh tokens Discord issues (<code>discord.json</code>, file mode 0600).</li><li>Logs (<code>~/Library/Logs/br.dev.thoth.gainly</code>) and caches of app icons and cover art (<code>~/Library/Caches/br.dev.thoth.gainly</code>).</li></ul>
+<p>Uninstalling Gainly with its uninstall script and <code>--purge</code> removes the settings, tokens, sounds and logs. The caches can be deleted by hand.</p>
+<h2>System permissions</h2>
+<p>macOS asks you to grant Gainly access to the microphone, camera, screen recording, system audio recording, Bluetooth and Automation (to pause and read media in Music, Spotify and browsers). Gainly uses this access only to mix audio and video on your Mac and to show what is playing. Nothing captured is recorded to disk or sent anywhere, unless you choose an app (such as Discord or a meeting app) that receives Gainly's virtual microphone or camera.</p>
+<h2>Network use</h2>
+<ul><li>The control page and the Stream Deck plugin talk to Gainly only on <code>127.0.0.1</code>, your own computer. It is not reachable from other devices.</li><li>If you connect Discord, Gainly talks to the Discord app on your Mac through its local connection, and sends one request to <code>discord.com</code> to exchange the authorization code for tokens (and to renew them). That request contains your Discord application's Client ID and Client Secret and the code or refresh token. Discord's own privacy policy applies to Discord.</li><li>The Now Playing page may load cover art directly from the services that host it (for example Spotify or YouTube image servers), the same way a browser does.</li></ul>
+<p>Gainly sends no other data over the network.</p>
+<h2>Discord data</h2>
+<p>When connected, Gainly reads and changes only Discord's voice settings: input and output devices, mute and deafen. It does not read your messages, servers, friends or profile. You can disconnect at any time by removing the Discord application in Gainly's Devices view, which deletes the stored tokens, and by removing Gainly from Discord's Authorized Apps.</p>
+<h2>Children</h2>
+<p>Gainly does not knowingly handle data about children, because it does not collect data about anyone.</p>
+<h2>Changes</h2>
+<p>Changes to this policy are published at the same address with a new date.</p>
+<nav><a href="terms.html">Terms of Service</a></nav>
+</body>
+</html>

@@ -1,0 +1,192 @@
+/* Flow in the Grid look: square cards on 1px lines, a graph that scrolls sideways when it is narrow, and an aside for
+   the selected card. Lines, columns, legend and the dash animation come from Grid's g-flow classes in vendor/grid.css. */
+
+.flow {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+.flow-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+
+.flow-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 20rem;
+  border: 1px solid var(--line);
+  background: var(--bg);
+}
+
+.g-flow.flow-graph {
+  border: 0;
+}
+
+.flow-lines {
+  width: 100%;
+  height: 100%;
+}
+
+.flow-item {
+  box-sizing: border-box;
+  border: 1px solid var(--line-strong);
+  background: var(--bg);
+  transition: background-color var(--g-fast) var(--g-ease), border-color var(--g-fast) var(--g-ease), opacity var(--g-fast) var(--g-ease);
+}
+
+.flow-item:hover {
+  background: var(--surface-hover);
+}
+
+.flow-item.is-on {
+  border-color: var(--ink);
+  box-shadow: inset 0 0 0 1px var(--ink);
+}
+
+.flow-item.is-dim {
+  opacity: 0.4;
+}
+
+.flow-node {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 3rem;
+  margin: 0;
+  padding: var(--space-2) var(--space-3);
+  border: 0;
+  background: none;
+  color: var(--ink);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.flow-node:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: -2px;
+}
+
+.flow-icon {
+  display: flex;
+  flex: none;
+  color: var(--ink-muted);
+}
+
+.flow-emoji {
+  font-size: var(--text-lg);
+  line-height: 1;
+}
+
+.flow-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.flow-title {
+  font-size: var(--text-sm);
+  font-weight: 500;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+
+.flow-sub {
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+
+.flow-item.is-quiet .flow-title {
+  color: var(--ink-muted);
+}
+
+/* The toggles line up under the card's text. */
+.flow-sends {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+  padding: 0 var(--space-3) var(--space-2) calc(var(--space-3) + var(--icon-md) + var(--space-2));
+}
+
+.flow-note {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-3);
+  margin: 0;
+  padding: var(--space-3) var(--space-4);
+  border-top: 1px solid var(--line);
+  color: var(--ink-muted);
+  font-size: var(--text-sm);
+}
+
+.flow-hint {
+  margin: 0;
+  padding: var(--space-4);
+  color: var(--ink-muted);
+  font-size: var(--text-sm);
+}
+
+.flow-section {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: var(--space-3) var(--space-4);
+  border-bottom: 1px solid var(--line);
+}
+
+.flow-caption,
+.flow-peak {
+  line-height: 1.35;
+}
+
+.flow-name {
+  margin-top: var(--space-1);
+  overflow-wrap: anywhere;
+}
+
+.flow-facts {
+  color: var(--ink-muted);
+  font-size: var(--text-sm);
+}
+
+.flow-badges,
+.flow-capture {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.flow-reason {
+  color: var(--ink-muted);
+  font-size: var(--text-sm);
+}
+
+.flow-section-title {
+  margin: 0;
+  font: 500 var(--text-sm)/1.25 var(--font-sans);
+}
+
+@media (max-width: 75rem) {
+  .flow-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .flow-aside {
+    border-top: 1px solid var(--line);
+    border-left: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .flow-item {
+    transition: none;
+  }
+}

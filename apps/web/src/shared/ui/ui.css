@@ -1,0 +1,50 @@
+.icon-mark {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  color: var(--ink-muted);
+}
+
+.icon-mark.sm {
+  width: var(--icon-sm);
+  height: var(--icon-sm);
+}
+
+.icon-mark.md {
+  width: var(--icon-lg);
+  height: var(--icon-lg);
+}
+
+.icon-mark.lg {
+  width: 2rem;
+  height: 2rem;
+}
+
+.tile {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 0;
+  background: var(--surface-pressed);
+  color: var(--ink);
+}
+
+.tile--lg {
+  width: 3rem;
+  height: 3rem;
+}
+
+button.tile {
+  cursor: pointer;
+}
+
+button.tile:hover:not(:disabled) {
+  background: var(--line);
+}
+
+button.tile:disabled {
+  cursor: not-allowed;
+}

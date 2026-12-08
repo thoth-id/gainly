@@ -1,0 +1,300 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { activeSends, audioTarget, buildAudioFlow, buildVideoFlow, curvePath, joinNames, describeNode, edgePaths, factsOf, inPort, linkedTo, navigate, nodeMap, outPort, pathOf, peakText, relativeBox, type FlowEdge } from "./flowLogic.ts";
+import { initialState } from "../../mock/testCore.ts";
+
+test("ports sit on the middle of the right and left edges", () => {
+  const box = { left: 10, top: 20, width: 100, height: 40 };
+  assert.deepEqual(outPort(box), { x: 110, y: 40 });
+  assert.deepEqual(inPort(box), { x: 10, y: 40 });
+});
+
+test("boxes are relative to the diagram", () => {
+  const box = relativeBox({ left: 130, top: 90, width: 50, height: 20 }, { left: 100, top: 60, width: 500, height: 300 });
+  assert.deepEqual(box, { left: 30, top: 30, width: 50, height: 20 });
+});
+
+test("a curve leaves and enters horizontally", () => {
+  assert.equal(curvePath({ x: 0, y: 0 }, { x: 200, y: 100 }), "M 0 0 C 100 0, 100 100, 200 100");
+});
+
+test("a curve keeps a minimum pull when the cards are close", () => {
+  assert.equal(curvePath({ x: 0, y: 0 }, { x: 10, y: 50 }), "M 0 0 C 28 0, -18 50, 10 50");
+});
+
+test("edge paths skip edges whose cards are not measured", () => {
+  const edges: FlowEdge[] = [
+    { id: "a>b", from: "a", to: "b", line: "solid", animated: false, label: null },
+    { id: "a>c", from: "a", to: "c", line: "solid", animated: false, label: null },
+  ];
+  const boxes = new Map([
+    ["a", { left: 0, top: 0, width: 10, height: 10 }],
+    ["b", { left: 110, top: 0, width: 10, height: 10 }],
+  ]);
+  const paths = edgePaths(edges, boxes);
+  assert.deepEqual([...paths.keys()], ["a>b"]);
+  assert.equal(paths.get("a>b"), "M 10 5 C 60 5, 60 5, 110 5");
+});
+
+test("a path covers everything upstream and downstream", () => {
+  const e = (from: string, to: string): FlowEdge => ({ id: `${from}>${to}`, from, to, line: "solid", animated: false, label: null });
+  const edges = [e("i1", "c1"), e("i2", "c2"), e("c1", "m1"), e("c1", "m2"), e("c2", "m2"), e("m1", "o1")];
+  const hl = pathOf("c1", edges);
+  assert.deepEqual([...hl.nodes].sort(), ["c1", "i1", "m1", "m2", "o1"]);
+  assert.deepEqual([...hl.edges].sort(), ["c1>m1", "c1>m2", "i1>c1", "m1>o1"]);
+});
+
+test("arrow keys move inside a column and across columns", () => {
+  const cols = [["a1", "a2", "a3"], ["b1", "b2"], [], ["c1"]];
+  const y: Record<string, number> = { a1: 0, a2: 100, a3: 200, b1: 10, b2: 190, c1: 50 };
+  const at = (id: string): number => y[id] ?? 0;
+  assert.equal(navigate(cols, "a1", "ArrowDown", at), "a2");
+  assert.equal(navigate(cols, "a1", "ArrowUp", at), null);
+  assert.equal(navigate(cols, "a3", "ArrowDown", at), null);
+  assert.equal(navigate(cols, "a3", "ArrowRight", at), "b2");
+  assert.equal(navigate(cols, "a1", "ArrowRight", at), "b1");
+  assert.equal(navigate(cols, "b2", "ArrowRight", at), "c1");
+  assert.equal(navigate(cols, "c1", "ArrowLeft", at), "b1");
+  assert.equal(navigate(cols, "c1", "ArrowRight", at), null);
+  assert.equal(navigate(cols, "zz", "ArrowRight", at), null);
+});
+
+test("the audio flow describes a channel with its inputs, sends and muted sends", () => {
+  const state = initialState();
+  const browser = state.channels.find((c) => c.id === "app-1");
+  assert.ok(browser);
+  browser.sends.stream.volume = 0.8;
+  const model = buildAudioFlow(state);
+  const text = describeNode(nodeMap(model).get("ch:app-1")!, nodeMap(model), model.edges);
+  assert.equal(text, "Browser channel: from Chrome (not running), Safari; to Personal 100%, Stream 80%; Chat muted");
+});
+
+test("a send at 0 is dashed and described as such", () => {
+  const state = initialState();
+  const music = state.channels.find((c) => c.id === "app-2");
+  assert.ok(music);
+  music.sends.stream.volume = 0;
+  const model = buildAudioFlow(state);
+  const edge = model.edges.find((e) => e.id === "ch:app-2>mix:stream");
+  assert.equal(edge?.line, "dashed");
+  assert.equal(edge?.label, "at 0%");
+});
+
+test("apps that follow System get a dotted line to the System channel", () => {
+  const model = buildAudioFlow(initialState());
+  const edge = model.edges.find((e) => e.from === "app:com.apple.Notes");
+  assert.equal(edge?.to, "ch:system");
+  assert.equal(edge?.line, "dotted");
+  const nodes = nodeMap(model);
+  assert.match(describeNode(nodes.get("ch:system")!, nodes, model.edges), /from All other audio, Notes \(follows System\), Slack \(follows System\)/);
+});
+
+test("hidden mixes drop out of the flow and are listed", () => {
+  const state = initialState();
+  const call = state.mixes.find((m) => m.id === "chat");
+  assert.ok(call);
+  call.hidden = true;
+  const model = buildAudioFlow(state);
+  assert.deepEqual(model.hiddenMixes, ["chat"]);
+  assert.equal(model.columns[2]?.nodes.length, 2);
+  assert.ok(model.edges.every((e) => !e.to.endsWith(":chat")));
+});
+
+test("the mix card reports its mix state", () => {
+  const state = initialState();
+  const stream = state.mixes.find((m) => m.id === "stream");
+  assert.ok(stream);
+  stream.muted = true;
+  const model = buildAudioFlow(state);
+  const nodes = nodeMap(model);
+  assert.match(describeNode(nodes.get("mix:stream")!, nodes, model.edges), /^Stream mix, muted: from /);
+  assert.match(describeNode(nodes.get("mix:stream")!, nodes, model.edges), /; Alerts muted, Music at 0%, Voice muted, Virtual Stream muted$/);
+  assert.equal(model.edges.find((e) => e.id === "mix:stream>out:stream")?.line, "dashed");
+  assert.equal(nodes.get("out:stream")?.muted, true);
+});
+
+test("the video flow links sources to scenes and the live scene to outputs", () => {
+  const state = initialState();
+  const model = buildVideoFlow(state);
+  const live = state.video.activeSceneId;
+  assert.deepEqual(
+    model.edges.filter((e) => e.to.startsWith("out:")).map((e) => [e.from, e.to, e.line]),
+    [[`scene:${live}`, "out:window", "dashed"]],
+  );
+  const nodes = nodeMap(model);
+  assert.equal(describeNode(nodes.get(`scene:${live}`)!, nodes, model.edges), "Cam scene, live: from Camera; Output window closed");
+});
+
+test("a hidden layer makes a dashed source line", () => {
+  const state = initialState();
+  const scene = state.video.scenes.find((s) => s.id === "scene-screen");
+  assert.ok(scene);
+  const layer = scene.layers.find((l) => l.sourceId === "src-camera");
+  assert.ok(layer);
+  layer.visible = false;
+  const edge = buildVideoFlow(state).edges.find((e) => e.id === "src:src-camera>scene:scene-screen");
+  assert.equal(edge?.line, "dashed");
+  assert.equal(edge?.label, "hidden");
+});
+
+test("a few sounds are inputs of the soundboard channel, one card each", () => {
+  const state = initialState();
+  state.sounds = state.sounds.slice(0, 2);
+  state.playing = [state.sounds[0]!.id];
+  const model = buildAudioFlow(state);
+  const nodes = nodeMap(model);
+  const first = nodes.get(`snd:${state.sounds[0]!.id}`);
+  assert.equal(first?.emoji, state.sounds[0]!.emoji);
+  assert.equal(first?.state, "playing");
+  assert.equal(describeNode(nodes.get("ch:soundboard")!, nodes, model.edges).startsWith("Soundboard channel: from Air horn, Bell;"), true);
+});
+
+test("many sounds collapse into one card and none shows an empty card", () => {
+  const state = initialState();
+  const model = buildAudioFlow(state);
+  const group = nodeMap(model).get("in:sounds");
+  assert.equal(group?.title, `${state.sounds.length} sounds`);
+  assert.equal(model.edges.filter((e) => e.to === "ch:soundboard").length, 1);
+  state.playing = ["snd-horn", "snd-bell"];
+  assert.deepEqual(nodeMap(buildAudioFlow(state)).get("in:sounds")?.badges, [{ text: "2 playing", tone: "ok" }]);
+
+  state.sounds = [];
+  state.playing = [];
+  const empty = buildAudioFlow(state);
+  assert.equal(nodeMap(empty).get("in:sounds")?.title, "No sounds");
+  assert.equal(empty.edges.find((e) => e.from === "in:sounds")?.line, "dashed");
+});
+
+test("joinNames reads as a sentence", () => {
+  assert.equal(joinNames([]), "");
+  assert.equal(joinNames(["Personal"]), "Personal");
+  assert.equal(joinNames(["Personal", "Stream"]), "Personal and Stream");
+  assert.equal(joinNames(["Personal", "Chat", "Stream"]), "Personal, Chat and Stream");
+});
+
+test("activeSends skips muted sends and sends at 0", () => {
+  const state = initialState();
+  const music = state.channels.find((c) => c.id === "app-2");
+  assert.ok(music);
+  music.sends.stream.volume = 0;
+  music.sends.chat.muted = true;
+  assert.deepEqual(activeSends(music, state.mixes).map((m) => m.id), ["personal"]);
+});
+
+test("channel cards point at the mixes they send to", () => {
+  const state = initialState();
+  const browser = state.channels.find((c) => c.id === "app-1");
+  assert.ok(browser);
+  const model = buildAudioFlow(state);
+  const card = nodeMap(model).get("ch:app-1")!;
+  assert.deepEqual(card.sends?.filter((x) => x.on).map((x) => x.ref.name), ["Personal", "Stream"]);
+  assert.equal(card.meta, "2/3 sends on");
+  assert.deepEqual(card.sends?.map((x) => [x.ref.mix, x.on]), [["personal", true], ["chat", false], ["stream", true]]);
+  for (const mix of ["personal", "chat", "stream"] as const) browser.sends[mix].muted = true;
+  const none = nodeMap(buildAudioFlow(state)).get("ch:app-1")!;
+  assert.deepEqual(none.sends?.map((x) => [x.ref.mix, x.on]), [["personal", false], ["chat", false], ["stream", false]]);
+  assert.equal(none.meta, "0/3 sends on");
+});
+
+test("input cards say what they are and route to a channel", () => {
+  const model = buildAudioFlow(initialState());
+  const nodes = nodeMap(model);
+  assert.equal(nodes.get("app:com.apple.Notes")?.meta, "App");
+  assert.deepEqual(model.edges.filter((e) => e.from === "app:com.apple.Notes").map((e) => e.to), ["ch:system"]);
+  assert.equal(nodes.get("in:system")?.level?.id, "system");
+  assert.equal(factsOf(nodes.get("app:com.apple.Notes")!, nodes, model.edges), "App; to System");
+});
+
+test("an app that is not running is dotted and quiet", () => {
+  const state = initialState();
+  state.runningApps = [];
+  const model = buildAudioFlow(state);
+  const app = model.columns[0]?.nodes.find((n) => n.kind === "app");
+  assert.ok(app);
+  assert.equal(app.muted, true);
+  assert.equal(app.meta, "App, not running");
+  assert.equal(model.edges.find((e) => e.from === app.id)?.line, "dotted");
+});
+
+test("output cards say which mix feeds them", () => {
+  const nodes = nodeMap(buildAudioFlow(initialState()));
+  assert.equal(nodes.get("out:chat")?.meta, "Fed by Chat");
+  assert.deepEqual(nodes.get("out:chat")?.level, { kind: "mix", id: "chat" });
+  assert.equal(nodes.get("out:personal")?.meta, "Fed by Personal");
+});
+
+test("the personal output card shows the mix the headphones play", () => {
+  const state = initialState();
+  state.listen = "chat";
+  const model = buildAudioFlow(state);
+  const out = nodeMap(model).get("out:personal")!;
+  assert.equal(out.meta, "Fed by Chat");
+  assert.deepEqual(out.level, { kind: "mix", id: "chat" });
+  const into = model.edges.filter((e) => e.to === "out:personal").map((e) => [e.from, e.line]);
+  assert.deepEqual(into, [["mix:personal", "dashed"], ["mix:chat", "solid"]]);
+  assert.deepEqual(model.edges.filter((e) => e.to === "out:chat").map((e) => [e.from, e.line]), [["mix:chat", "solid"]]);
+
+  state.listen = "none";
+  const silent = buildAudioFlow(state);
+  assert.equal(nodeMap(silent).get("out:personal")?.meta, "Silent");
+  assert.equal(nodeMap(silent).get("out:personal")?.level, null);
+  assert.equal(nodeMap(silent).get("out:personal")?.muted, true);
+  assert.deepEqual(silent.edges.filter((e) => e.to === "out:personal").map((e) => [e.from, e.line]), [["mix:personal", "dashed"]]);
+});
+
+test("the alert sounds flow into the Alerts channel and keep out of chat and stream", () => {
+  const state = initialState();
+  const model = buildAudioFlow(state);
+  const nodes = nodeMap(model);
+  assert.equal(nodes.get("in:alerts")?.title, "Alert sounds");
+  assert.deepEqual(model.edges.filter((e) => e.from === "in:alerts").map((e) => e.to), ["ch:alerts"]);
+  assert.deepEqual(model.edges.filter((e) => e.from === "ch:alerts").map((e) => [e.to, e.line]), [["mix:personal", "solid"], ["mix:chat", "dashed"], ["mix:stream", "dashed"]]);
+});
+
+test("only active solid edges are animated", () => {
+  const state = initialState();
+  const music = state.channels.find((c) => c.id === "app-2");
+  assert.ok(music);
+  for (const c of state.channels) c.capture = { active: false, reasons: [] };
+  state.mic.active = false;
+  state.playing = [];
+  music.capture = { active: true, reasons: ["personal"] };
+  const model = buildAudioFlow(state);
+  const animated = model.edges.filter((e) => e.animated).map((e) => e.id);
+  assert.deepEqual(animated, ["app:com.spotify.client>ch:app-2", "ch:app-2>mix:personal", "mix:personal>out:personal"]);
+  assert.ok(model.edges.every((e) => !e.animated || e.line === "solid"));
+});
+
+test("a mix card counts the sends that feed it", () => {
+  const nodes = nodeMap(buildAudioFlow(initialState()));
+  assert.match(nodes.get("mix:personal")?.meta ?? "", /^\d+ sends?, \d+%$/);
+});
+
+test("arrow keys prefer a connected card, Home and End reach the ends of a column", () => {
+  const cols = [["a1", "a2"], ["b1", "b2", "b3"]];
+  const at = (id: string): number => ({ a1: 0, a2: 100, b1: 0, b2: 90, b3: 200 })[id] ?? 0;
+  assert.equal(navigate(cols, "a1", "ArrowRight", at), "b1");
+  assert.equal(navigate(cols, "a1", "ArrowRight", at, new Set(["b3"])), "b3");
+  assert.equal(navigate(cols, "b2", "Home", at), "b1");
+  assert.equal(navigate(cols, "b2", "End", at), "b3");
+});
+
+test("linked cards are the direct neighbours", () => {
+  const e = (from: string, to: string): FlowEdge => ({ id: `${from}>${to}`, from, to, line: "solid", animated: false, label: null });
+  assert.deepEqual([...linkedTo("c", [e("a", "c"), e("c", "d"), e("x", "y")])].sort(), ["a", "d"]);
+});
+
+test("Open in Audio goes to the strip of a card or the channel it is routed through", () => {
+  const nodes = nodeMap(buildAudioFlow(initialState()));
+  assert.deepEqual(audioTarget(nodes.get("ch:app-1")!), { channelId: "app-1" });
+  assert.deepEqual(audioTarget(nodes.get("mix:chat")!), { mixId: "chat" });
+  assert.deepEqual(audioTarget(nodes.get("in:system")!), { channelId: "system" });
+  assert.deepEqual(audioTarget(nodes.get("out:chat")!), { mixId: "chat" });
+  assert.equal(audioTarget(nodeMap(buildVideoFlow(initialState())).values().next().value!), null);
+});
+
+test("the peak readout is in dB on the meter scale", () => {
+  assert.equal(peakText(1), "0.0 dB peak");
+  assert.equal(peakText(0.5), "-30.0 dB peak");
+  assert.equal(peakText(0), "Silent");
+});

@@ -1,0 +1,333 @@
+/* Devices: two priority lists side by side, the selected device in an aside. One frame with shared 1px lines. */
+.devices-frame {
+  container-type: inline-size;
+  min-width: 0;
+}
+
+.devices-frame[data-wide="true"] .dev-layout {
+  grid-template-columns: minmax(0, 1fr) 23.75rem;
+}
+
+.dev-layout ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.devices-frame .caption {
+  font-size: var(--text-xs);
+  line-height: 1rem;
+}
+
+.dev-groups {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 20rem), 1fr));
+  align-content: start;
+  min-width: 0;
+}
+
+.dev-group {
+  min-width: 0;
+  border-right: 1px solid var(--line);
+}
+
+.dev-group:last-child {
+  border-right: 0;
+}
+
+.dev-group-head {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-height: 3.5rem;
+  padding: 0.75rem 1rem;
+  border-bottom: 1px solid var(--line);
+  background: var(--surface);
+}
+
+.dev-group-head h2 {
+  flex: 1;
+}
+
+.dev-empty,
+.dev-caption {
+  margin: 0;
+  padding: 0.5rem 1rem;
+  border-bottom: 1px solid var(--line);
+  color: var(--ink-muted);
+  font-size: var(--text-sm);
+}
+
+.dev-caption {
+  background: var(--surface);
+}
+
+.dev {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  min-height: 3.5rem;
+  padding: 0.625rem 0.5rem 0.625rem 0.25rem;
+  border-bottom: 1px solid var(--line);
+}
+
+.dev:hover {
+  background: var(--surface-hover);
+}
+
+.dev[data-selected="true"] {
+  background: var(--surface-pressed);
+}
+
+.dev-rank {
+  flex: none;
+  width: 1.25rem;
+  color: var(--ink-muted);
+  font: 400 var(--text-xs) / 1rem var(--font-mono);
+}
+
+.dev-lock {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: var(--target-min);
+  margin-inline-start: 0.25rem;
+  color: var(--ink-subtle);
+}
+
+.dev-own {
+  padding-inline-start: 0.5rem;
+}
+
+/* The glyph says what the device is; the badge on its corner says how it connects. */
+.dev-mark {
+  position: relative;
+  display: inline-flex;
+  flex: none;
+  color: var(--ink);
+}
+
+.dev-badge {
+  position: absolute;
+  right: -6px;
+  bottom: -6px;
+  display: grid;
+  place-items: center;
+  width: var(--badge-size);
+  height: var(--badge-size);
+  background: var(--bg);
+  color: var(--ink-muted);
+}
+
+.dev:hover .dev-badge {
+  background: var(--surface-hover);
+}
+
+.dev[data-selected="true"] .dev-badge {
+  background: var(--surface-pressed);
+}
+
+.dev-text {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.dev-name {
+  max-width: 100%;
+  padding: 0;
+  overflow: hidden;
+  border: 0;
+  background: none;
+  color: var(--ink);
+  font: 500 var(--text-md) / 1.25rem var(--font-sans);
+  text-align: left;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.dev-name:hover {
+  text-decoration: underline;
+}
+
+.dev-name:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+.dev-sub {
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--ink-muted);
+  font: 400 var(--text-xs) / 1rem var(--font-mono);
+  white-space: nowrap;
+}
+
+.dev-sub-part {
+  display: inline-flex;
+  flex: 0 1 auto;
+  align-items: center;
+  gap: 0.25rem;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.dev-sub-part:has(.dev-battery) {
+  flex: none;
+}
+
+.dev-sub-part + .dev-sub-part::before {
+  content: "\00b7";
+  margin-inline-end: 0.25rem;
+}
+
+.dev-sub-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.dev-battery + .dev-battery {
+  margin-inline-start: 0.25rem;
+}
+
+.dev-sub-part:has(.dev-battery[data-low="true"]) .dev-battery-icon,
+.dev-battery[data-low="true"] {
+  color: var(--warning);
+}
+
+.dev[data-absent="true"] .dev-name {
+  color: var(--ink-muted);
+}
+
+.dev[data-absent="true"] .dev-mark,
+.dev[data-absent="true"] .dev-lock {
+  color: var(--ink-subtle);
+}
+
+.dev-aside-empty {
+  margin: 0;
+  padding: 1rem;
+  color: var(--ink-muted);
+  font-size: var(--text-sm);
+}
+
+.dev-aside-head {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 1rem;
+  border-bottom: 1px solid var(--line);
+}
+
+.dev-aside-title {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.dev-aside-model {
+  margin: 0;
+  color: var(--ink-muted);
+  font-size: var(--text-sm);
+}
+
+.dev-note {
+  margin: 0;
+  padding: 0.75rem 1rem;
+  border-bottom: 1px solid var(--line);
+  color: var(--ink-muted);
+  font-size: var(--text-sm);
+}
+
+.dev-batteries {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(5rem, 1fr));
+  gap: 0.75rem;
+  padding: 1rem;
+  border-bottom: 1px solid var(--line);
+}
+
+.dev-battery-cell {
+  display: flex;
+  flex-direction: column;
+  gap: 0.375rem;
+  min-width: 0;
+}
+
+.dev-percent {
+  font: 600 var(--text-2xl) / 1.75rem var(--font-mono);
+}
+
+.dev-percent[data-low="true"] {
+  color: var(--warning);
+}
+
+.dev-section {
+  display: flex;
+  flex-direction: column;
+}
+
+.dev-fact-title {
+  margin: 0;
+  padding: 0.5rem 1rem;
+  border-bottom: 1px solid var(--line);
+}
+
+.dev-facts {
+  margin: 0;
+}
+
+.dev-fact {
+  display: grid;
+  grid-template-columns: 7.5rem minmax(0, 1fr);
+  align-items: center;
+  gap: 0.75rem;
+  padding: 0.5rem 1rem;
+  border-bottom: 1px solid var(--line);
+  font-size: var(--text-sm);
+}
+
+.dev-fact dt {
+  line-height: 1rem;
+}
+
+.dev-fact dd {
+  display: flex;
+  align-items: center;
+  gap: 0.375rem;
+  min-width: 0;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.dev-fact-text[data-warn="true"] {
+  color: var(--warning);
+}
+
+.dev-aside-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  padding: 1rem;
+}
+
+/* In the dialog the rows sit on the dialog surface, without the aside's full-width lines. */
+dialog .dev-fact-title {
+  padding-inline: 0;
+}
+
+dialog .dev-fact {
+  padding-inline: 0;
+}
+
+@media (max-width: 30rem) {
+  .dev-fact {
+    grid-template-columns: 6rem minmax(0, 1fr);
+    gap: 0.5rem;
+  }
+}

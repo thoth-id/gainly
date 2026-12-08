@@ -1,0 +1,354 @@
+/* The send matrix: channels down, mixes across, one send per cell. Shared 1px lines: the grid has the top and left
+   border, every cell the right and bottom one. */
+.matrix-page {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-6);
+  min-width: 0;
+}
+
+.matrix,
+.matrix-panel {
+  border-top: 1px solid var(--line);
+  border-left: 1px solid var(--line);
+}
+
+.matrix-rows {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.mx-row {
+  display: grid;
+  grid-template-columns: var(--cols);
+}
+
+.mx-surface {
+  background: var(--surface);
+}
+
+.mx-row:focus-visible,
+.mx-head:focus-visible {
+  outline-offset: -2px;
+}
+
+.mx-cell {
+  box-sizing: border-box;
+  min-width: 0;
+  padding: 12px 16px;
+  border-right: 1px solid var(--line);
+  border-bottom: 1px solid var(--line);
+}
+
+.mx-line {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.mx-caption,
+.mx-sub {
+  color: var(--ink-muted);
+  font: 400 var(--text-xs)/1.35 var(--font-sans);
+}
+
+.mx-sub {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.mx-title,
+.mx-mix-name {
+  font: 600 var(--text-md)/1.4 var(--font-sans);
+}
+
+.mx-channel-head {
+  display: flex;
+  align-items: flex-end;
+}
+
+.mx-master-head {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+}
+
+.mx-head .icon {
+  color: var(--ink);
+}
+
+.mx-mix-name {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.mx-head.mx-hidden-cell {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  justify-content: center;
+  gap: 4px;
+}
+
+.mx-head.mx-hidden-cell .icon,
+.mx-head.mx-hidden-cell .mx-sub {
+  color: var(--ink-subtle);
+}
+
+.mx-end {
+  margin-left: auto;
+}
+
+.mx-hidden-cell {
+  color: var(--ink-subtle);
+  font: 400 var(--text-xs)/1.35 var(--font-mono);
+}
+
+.matrix-rows .mx-hidden-cell {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.mx-channel {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.mx-name {
+  display: flex;
+  flex: 1 1 0;
+  flex-direction: column;
+  align-items: flex-start;
+  min-width: 0;
+}
+
+.mx-name-btn {
+  max-width: 100%;
+  min-height: var(--target-min);
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--ink);
+  font: 500 var(--text-md)/1.4 var(--font-sans);
+  text-align: left;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  cursor: pointer;
+}
+
+.mx-name-btn:hover:not(:disabled) {
+  text-decoration: underline;
+}
+
+.mx-name-btn:disabled {
+  cursor: not-allowed;
+}
+
+span.mx-name-btn {
+  cursor: default;
+  text-decoration: none;
+}
+
+.mx-apps {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  max-width: 100%;
+  min-height: var(--target-min);
+  padding: 0 4px;
+  margin-left: -4px;
+  border: 0;
+  background: none;
+  color: var(--ink-muted);
+  cursor: pointer;
+}
+
+.mx-apps:hover {
+  background: var(--surface-hover);
+}
+
+.mx-apps > span:not(.mx-sub) {
+  display: inline-flex;
+}
+
+.mx-channel .mx-meter {
+  flex: 1 1 0;
+  min-width: 0;
+}
+
+.mx-stack .mx-meter {
+  width: 100%;
+}
+
+.mx-row[data-off="true"] .mx-channel .mx-meter {
+  opacity: 0.45;
+}
+
+.mx-level {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 8px;
+}
+
+.mx-mix {
+  display: none;
+}
+
+.mx-level .mx-line {
+  gap: 8px;
+}
+
+.mx-control {
+  display: flex;
+  flex: 1 1 0;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+
+.mx-control[data-dim="true"] {
+  opacity: 0.45;
+}
+
+.mx-stack {
+  display: flex;
+  flex: 1 1 0;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.mx-fader {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.mx-percent {
+  white-space: nowrap;
+  color: var(--ink);
+  font: 500 var(--text-lg)/1.25 var(--font-mono);
+}
+
+.mx-percent-sm {
+  min-width: 5ch;
+  color: var(--ink-muted);
+  font: 400 var(--text-xs)/1.35 var(--font-mono);
+  text-align: right;
+}
+
+.mx-level > .g-toggle {
+  align-self: flex-start;
+}
+
+.mx-level .knob {
+  --knob-size: 2.5rem;
+}
+
+.matrix-panel {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(19rem, 1fr));
+}
+
+.mx-panel-cell {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 16px;
+}
+
+.mx-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  width: 100%;
+}
+
+.mx-facts {
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+
+.matrix-panel .g-seg-item {
+  padding: 0 10px;
+  white-space: nowrap;
+}
+
+.g-seg-item:has(:disabled) {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.hidden-mixes {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 14rem;
+  margin: 0;
+  padding: 8px;
+  list-style: none;
+}
+
+.hidden-mixes li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+/* Too narrow for the grid: a header row of mixes, then one block per channel with a line for each visible mix. */
+.matrix-page[data-layout="stacked"] .mx-row {
+  display: block;
+}
+
+.matrix-page[data-layout="stacked"] .mx-headrow {
+  display: flex;
+  flex-wrap: wrap;
+}
+
+.matrix-page[data-layout="stacked"] .mx-headrow .mx-head {
+  flex: 1 1 14rem;
+}
+
+.matrix-page[data-layout="stacked"] .mx-headrow .mx-head.mx-hidden-cell {
+  flex-basis: 8.5rem;
+}
+
+.matrix-page[data-layout="stacked"] .mx-channel-head,
+.matrix-page[data-layout="stacked"] .matrix-rows .mx-hidden-cell,
+.matrix-page[data-layout="stacked"] .mx-footrow .mx-hidden-cell {
+  display: none;
+}
+
+.matrix-page[data-layout="stacked"] .matrix-rows .mx-channel {
+  background: var(--surface);
+}
+
+.matrix-page[data-layout="stacked"] .mx-level {
+  display: grid;
+  grid-template-columns: 7.5rem minmax(0, 1fr);
+  align-items: center;
+  gap: 8px 12px;
+}
+
+.matrix-page[data-layout="stacked"] .mx-level > :not(.mx-mix):not(.mx-line) {
+  grid-column: 2;
+}
+
+.matrix-page[data-layout="stacked"] .mx-mix {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font: 600 var(--text-md)/1.4 var(--font-sans);
+  overflow-wrap: anywhere;
+}

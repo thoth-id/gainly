@@ -1,0 +1,45 @@
+.menu-pop {
+  position: fixed;
+  z-index: 60;
+  min-width: 12rem;
+  max-width: calc(100vw - 1rem);
+  padding: var(--space-1) 0;
+  border: 1px solid var(--line-strong);
+  background: var(--bg);
+  box-shadow: var(--shadow-pop);
+}
+
+.menu-pop .g-menu-item {
+  height: auto;
+  min-height: var(--g-h);
+  padding-block: var(--space-1);
+  line-height: 1.25;
+}
+
+.menu-pop .g-menu-item .icon {
+  color: var(--ink-muted);
+}
+
+.menu-pop .g-menu-item.is-danger .icon {
+  color: var(--danger);
+}
+
+.menu-pop .g-menu-item[aria-disabled="true"] .icon {
+  color: var(--ink-subtle);
+}
+
+.menu-pop .g-menu-sep {
+  margin: var(--space-1) 0;
+}
+
+.menu-pop .g-menu-kbd {
+  flex: none;
+  margin-left: var(--space-4);
+  font-size: var(--text-xs);
+}
+
+.menu-lead {
+  flex: none;
+  width: var(--icon-sm);
+  height: var(--icon-sm);
+}

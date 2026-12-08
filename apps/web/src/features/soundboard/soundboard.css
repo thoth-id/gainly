@@ -1,0 +1,346 @@
+/* Soundboard: a strip of cells, a grid of pads sharing 1px lines and an aside for the selected sound. */
+.soundboard {
+  position: relative;
+  min-width: 0;
+  border: 1px solid var(--line);
+  background: var(--bg);
+}
+
+.soundboard[data-dropping="true"] {
+  outline: 2px dashed var(--line-strong);
+  outline-offset: -2px;
+}
+
+.sound-strip {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(16rem, 1fr));
+  border-bottom: 1px solid var(--line);
+}
+
+.sound-cell {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+  padding: 12px 16px;
+  border-right: 1px solid var(--line);
+}
+
+.sound-cell:last-child {
+  border-right: 0;
+}
+
+.sound-cell-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.sound-cell-title {
+  font: 500 var(--text-sm)/1.25 var(--font-sans);
+}
+
+.sound-cell-note {
+  color: var(--ink-muted);
+  font-size: var(--text-sm);
+}
+
+.sound-mixes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.sound-notes {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border-bottom: 1px solid var(--line);
+}
+
+.sound-layout {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: stretch;
+}
+
+.sound-groups {
+  display: flex;
+  flex: 999 1 35rem;
+  flex-direction: column;
+  min-width: 0;
+  align-self: flex-start;
+}
+
+.sound-group-title {
+  margin: 0;
+  border-bottom: 1px solid var(--line);
+  background: var(--surface);
+}
+
+.sound-group-title button {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 2.25rem;
+  padding: 0 16px;
+  border: 0;
+  background: none;
+  color: var(--ink);
+  font: 600 var(--text-md)/1.4 var(--font-sans);
+  text-align: left;
+  cursor: pointer;
+}
+
+.sound-group-title button:hover {
+  background: var(--surface-hover);
+}
+
+.sound-group-title button:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: -2px;
+}
+
+.sound-group-title svg {
+  transition: transform 120ms cubic-bezier(0.2, 0, 0, 1);
+}
+
+.sound-group-title button[aria-expanded="false"] svg {
+  transform: rotate(-90deg);
+}
+
+.sound-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.sound-grid[hidden] {
+  display: none;
+}
+
+.sound-item {
+  display: flex;
+  min-width: 0;
+  border-right: 1px solid var(--line);
+  border-bottom: 1px solid var(--line);
+}
+
+.sound-pad {
+  position: relative;
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+  height: 132px;
+  padding: 16px;
+  border: 0;
+  background: var(--bg);
+  color: var(--ink);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: background 120ms cubic-bezier(0.2, 0, 0, 1);
+}
+
+.sound-pad:hover:not(:disabled) {
+  background: var(--surface-hover);
+}
+
+.sound-pad[data-selected="true"] {
+  background: var(--surface-pressed);
+}
+
+.sound-pad:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: -2px;
+}
+
+.sound-pad:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.sound-emoji {
+  display: inline-grid;
+  place-items: center;
+  min-width: 24px;
+  font-size: var(--text-2xl);
+  line-height: 1;
+  color: var(--ink-muted);
+}
+
+.sound-dur {
+  margin-left: auto;
+  color: var(--ink-muted);
+  font: 400 var(--text-xs)/1.3 var(--font-mono);
+}
+
+.sound-name {
+  display: -webkit-box;
+  margin-top: auto;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  font: 500 var(--text-md)/1.4 var(--font-sans);
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+}
+
+.sound-progress {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  left: 0;
+}
+
+.sound-aside {
+  flex: 1 1 20rem;
+  max-width: 22.5rem;
+  min-width: 0;
+  border-left: 1px solid var(--line);
+  background: var(--surface);
+}
+
+.sound-aside-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 12px 16px;
+  border-bottom: 1px solid var(--line);
+}
+
+.sound-aside-title {
+  flex: 1;
+  min-width: 0;
+}
+
+.sound-aside-title h2 {
+  overflow-wrap: anywhere;
+}
+
+.sound-facts {
+  margin: 0;
+}
+
+.sound-fact {
+  display: grid;
+  grid-template-columns: 5rem minmax(0, 1fr);
+  gap: 8px;
+  padding: 12px 16px;
+  border-bottom: 1px solid var(--line);
+}
+
+.sound-fact dt {
+  color: var(--ink-muted);
+  font-size: var(--text-sm);
+}
+
+.sound-fact dd {
+  margin: 0;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-size: var(--text-md);
+}
+
+.sound-fact dd.caption {
+  color: var(--ink);
+}
+
+.sound-fact-note {
+  display: block;
+  color: var(--ink-muted);
+  font-size: var(--text-sm);
+}
+
+.sound-empty {
+  border: 0;
+}
+
+.sound-aside-empty {
+  border: 0;
+  padding: 3rem 1rem;
+}
+
+.sound-form {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+}
+
+.sound-dialog-desc {
+  margin: 0;
+  color: var(--ink-muted);
+  font-size: var(--text-md);
+}
+
+.sound-file {
+  overflow-wrap: anywhere;
+  color: var(--ink);
+  font: 400 var(--text-sm)/1.3 var(--font-mono);
+}
+
+.emoji-input {
+  max-width: 8rem;
+  font-size: var(--text-xl);
+}
+
+.emoji-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(2.5rem, 1fr));
+  margin-top: 0.25rem;
+  border-top: 1px solid var(--line);
+  border-left: 1px solid var(--line);
+}
+
+.emoji-choice {
+  min-height: 2.5rem;
+  border: 0;
+  border-right: 1px solid var(--line);
+  border-bottom: 1px solid var(--line);
+  background: var(--bg);
+  font-size: var(--text-2xl);
+  line-height: 1;
+  cursor: pointer;
+}
+
+.emoji-choice:hover {
+  background: var(--surface-hover);
+}
+
+.emoji-choice[aria-pressed="true"] {
+  background: var(--surface-pressed);
+  outline: 2px solid var(--ink);
+  outline-offset: -2px;
+}
+
+.emoji-choice:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: -2px;
+}
+
+.emoji-clear {
+  align-self: flex-start;
+}
+
+@media (max-width: 720px) {
+  .sound-aside {
+    flex-basis: 100%;
+    max-width: none;
+    border-top: 1px solid var(--line);
+    border-left: 0;
+  }
+
+  .sound-grid {
+    grid-template-columns: repeat(auto-fill, minmax(9rem, 1fr));
+  }
+}

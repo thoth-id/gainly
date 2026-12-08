@@ -1,0 +1,182 @@
+import { useState, type ReactNode } from "react";
+import { captureState, channelCaptureTitle, micStatusTitle } from "../../shared/captureLogic.ts";
+import type { ControlStyle } from "./controlStyle.ts";
+import { useCore } from "../../core/core.tsx";
+import { useRowMenu } from "../../shared/devMode.tsx";
+import { reorderMenuItems } from "../../shared/reorderLogic.ts";
+import { appsRow, channelSubtitle } from "./matrixLogic.ts";
+import { CHANNEL_ICON, MIX_META } from "../../shared/mixMeta.ts";
+import { displayName, findDevice } from "../devices/devicesLogic.ts";
+import { volumePercent, type Channel } from "@app/client";
+import { acceptsApps, type AppItem } from "./routing.ts";
+import type { GripProps, ItemAttrs } from "../../shared/hooks/useReorder.ts";
+import { AppIcon } from "../../shared/ui/AppIcon.tsx";
+import { CaptureBadge } from "../../shared/ui/CaptureBadge.tsx";
+import { ConfirmDialog } from "../../shared/ui/Dialog.tsx";
+import { EditDialog } from "../../shared/ui/EditDialog.tsx";
+import { LevelCell } from "./LevelCell.tsx";
+import { Menu, type MenuItem } from "../../shared/ui/Menu.tsx";
+import { Meter } from "../../shared/ui/Meter.tsx";
+import { ReorderGrip } from "../../shared/ui/ReorderGrip.tsx";
+import { PushToTalk, TalkStatus } from "../talk/TalkControls.tsx";
+import { Tile } from "../../shared/ui/Tile.tsx";
+import { Toggle } from "../../shared/ui/Toggle.tsx";
+
+interface ChannelRowProps {
+  channel: Channel;
+  index: number;
+  count: number;
+  controls: ControlStyle;
+  apps: AppItem[];
+  itemAttrs: ItemAttrs;
+  gripProps: GripProps;
+  onOpenApps: (channelId: string) => void;
+  editing: boolean;
+  onEdit: (editing: boolean) => void;
+}
+
+function AppsButton({ channel, apps, subtitle, onOpen }: { channel: Channel; apps: AppItem[]; subtitle: string; onOpen: (channelId: string) => void }): ReactNode {
+  const { shown, caption } = appsRow(apps, subtitle);
+  const names = apps.map((a) => a.name).join(", ");
+  return (
+    <button
+      type="button"
+      className="mx-apps"
+      aria-label={apps.length === 0 ? `${channel.name} has no apps. Edit apps` : `${channel.name} apps: ${names}. Edit apps`}
+      title="Edit apps"
+      onClick={() => onOpen(channel.id)}
+    >
+      {shown.map((a) => (
+        <span key={a.bundleId} title={a.running ? a.name : `${a.name} (not running)`}>
+          <AppIcon bundleId={a.bundleId} version={a.iconVersion} dim={!a.running} />
+        </span>
+      ))}
+      {caption !== "" && <span className="mx-sub">{caption}</span>}
+    </button>
+  );
+}
+
+export function ChannelRow({ channel, index, count, controls, apps, itemAttrs, gripProps, onOpenApps, editing, onEdit }: ChannelRowProps): ReactNode {
+  const { online, send, state, meters } = useCore();
+  const [dialog, setDialog] = useState<"remove" | null>(null);
+
+  const fixed = channel.kind === "system" || channel.kind === "alerts" || channel.kind === "soundboard";
+  const menu: MenuItem[] = [
+    ...(fixed ? [] : [{ label: "Edit", icon: "edit" as const, onSelect: () => onEdit(true) }]),
+    ...reorderMenuItems(index > 0 ? index - 1 : null, index < count - 1 ? index + 1 : null, (to) => void send({ type: "moveChannel", channel: channel.id, index: to })),
+  ];
+  if (channel.kind === "app") {
+    menu.push({ kind: "separator" }, { label: "Remove channel", icon: "delete", danger: true, onSelect: () => setDialog("remove") });
+  }
+  const context = useRowMenu(channel.name, menu, channel.id);
+
+  const mic = channel.kind === "mic" ? state.mic : null;
+  const micOff = mic !== null && !mic.enabled;
+  const micDevice = findDevice(state.devices.inputs, state.selection.micUid);
+  const subtitle = channelSubtitle(channel.kind, { micDevice: micDevice && displayName(micDevice), sounds: state.sounds.length });
+  const glyph = channel.appearance.icon ?? CHANNEL_ICON[channel.kind];
+  const edit = (): void => onEdit(true);
+
+  const badge = micOff ? (
+    <CaptureBadge state="off" title={micStatusTitle(state.mic)} />
+  ) : mic ? (
+    <CaptureBadge state={captureState(mic.enabled, mic.active)} title={micStatusTitle(mic)} />
+  ) : channel.kind !== "soundboard" ? (
+    <CaptureBadge state={captureState(true, channel.capture.active)} title={channelCaptureTitle(channel.kind, channel.capture)} />
+  ) : null;
+
+  return (
+    <li role="row" className="mx-row" data-strip data-channel-id={channel.id} data-kind={channel.kind} data-off={micOff ? "true" : undefined} tabIndex={-1} {...itemAttrs} {...context.props}>
+      <div role="rowheader" className="mx-cell mx-channel">
+        <div className="mx-line">
+          <ReorderGrip name={channel.name} props={gripProps} />
+          <Tile glyph={glyph} action={fixed ? undefined : { label: `Edit ${channel.name}`, title: "Edit", disabled: !online, onClick: edit }} />
+          <div className="mx-name">
+            {fixed ? (
+              <span className="mx-name-btn">{channel.name}</span>
+            ) : (
+              <button type="button" className="mx-name-btn" title={`${channel.name}. Click to edit`} disabled={!online} onClick={edit}>
+                {channel.name}
+              </button>
+            )}
+            {acceptsApps(channel) ? <AppsButton channel={channel} apps={apps} subtitle={subtitle} onOpen={onOpenApps} /> : <span className="mx-sub">{subtitle}</span>}
+          </div>
+          {mic && (
+            <Toggle
+              icon="power_settings_new"
+              pressed={mic.enabled}
+              disabled={!online}
+              aria-label="Mic power"
+              title={mic.enabled ? "Switch the mic off" : "Switch the mic on"}
+              onChange={() => void send({ type: "setMicEnabled", enabled: !mic.enabled })}
+            />
+          )}
+          <Menu label={`Options for ${channel.name}`} items={menu} disabled={!online} />
+        </div>
+        {context.element}
+        <div className="mx-line">
+          <Meter bus={meters} source={{ kind: "channel", id: channel.id }} className="mx-meter" title="Input level" />
+          {badge}
+        </div>
+        {mic && <TalkStatus state={state} />}
+      </div>
+      {state.mixes.map((mix) => {
+        if (mix.hidden) {
+          return (
+            <div key={mix.id} role="cell" className="mx-cell mx-hidden-cell">
+              {volumePercent(channel.sends[mix.id].volume)}%
+            </div>
+          );
+        }
+        const sendState = channel.sends[mix.id];
+        const label = MIX_META[mix.id].label;
+        return (
+          <LevelCell
+            key={mix.id}
+            controls={controls}
+            mixId={mix.id}
+            mixLabel={label}
+            mixGlyph={mix.appearance.icon ?? MIX_META[mix.id].icon}
+            label={`${channel.name} to ${label}`}
+            value={sendState.volume}
+            muted={sendState.muted}
+            dim={sendState.muted || micOff}
+            meter={{ kind: "send", id: channel.id, mix: mix.id }}
+            meterTitle="Level after the fader"
+            toggle={{
+              icon: sendState.muted ? "volume_off" : "volume_up",
+              label: `Send ${channel.name} to ${label}`,
+              pressed: !sendState.muted,
+              onChange: (on) => void send({ type: "setMute", channel: channel.id, mix: mix.id, muted: !on }),
+            }}
+            onVolume={(volume) => void send({ type: "setVolume", channel: channel.id, mix: mix.id, volume })}
+          >
+            {mic && <PushToTalk state={state} mix={mix.id} />}
+          </LevelCell>
+        );
+      })}
+      {editing && !fixed && (
+        <EditDialog
+          name={channel.name}
+          nameEditable
+          appearance={channel.appearance}
+          fallback={CHANNEL_ICON[channel.kind]}
+          onSave={(changes) => {
+            if (changes.name !== null) void send({ type: "renameChannel", channel: channel.id, name: changes.name });
+            if (changes.appearance !== null) void send({ type: "setChannelAppearance", channel: channel.id, appearance: changes.appearance });
+          }}
+          onClose={() => onEdit(false)}
+        />
+      )}
+      {dialog === "remove" && (
+        <ConfirmDialog
+          title={`Remove ${channel.name}?`}
+          message="Apps routed to this channel go back to following System."
+          confirmLabel="Remove channel"
+          onConfirm={() => void send({ type: "removeChannel", channel: channel.id })}
+          onClose={() => setDialog(null)}
+        />
+      )}
+    </li>
+  );
+}

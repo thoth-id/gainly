@@ -1,0 +1,315 @@
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html {
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+}
+
+body {
+  margin: 0;
+  -webkit-user-select: none;
+  user-select: none;
+  min-height: 100dvh;
+  background: var(--bg);
+  color: var(--ink);
+  font: 400 var(--text-md)/1.4 var(--font-sans);
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+  -webkit-font-smoothing: antialiased;
+}
+
+h1,
+h2,
+h3,
+p,
+dl,
+dd,
+ul,
+fieldset {
+  margin: 0;
+  padding: 0;
+}
+
+ul {
+  list-style: none;
+}
+
+h2 {
+  font-size: var(--text-xl);
+  font-weight: 500;
+  line-height: 1.3;
+}
+
+h3 {
+  font: 500 var(--text-sm)/1.3 var(--font-sans);
+  color: var(--ink-muted);
+}
+
+:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+main:focus {
+  outline: none;
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
+}
+
+.skip-link {
+  position: absolute;
+  left: 0.75rem;
+  top: -4rem;
+  z-index: 100;
+  padding: 0.5rem 1rem;
+  border-radius: 0;
+  background: var(--primary);
+  color: var(--on-primary);
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.skip-link:focus {
+  top: 0.75rem;
+}
+
+.muted {
+  color: var(--ink-muted);
+}
+
+small.muted {
+  display: block;
+  font-size: var(--text-sm);
+}
+
+.shell {
+  min-height: 100dvh;
+}
+
+.app {
+  max-width: 112rem;
+  margin: 0 auto;
+  padding: 1rem;
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+}
+
+input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="color"]):not([type="file"]),
+select {
+  min-height: var(--control-h);
+  min-width: 0;
+  padding: 0 0.6rem;
+  border: 1px solid var(--line-strong);
+  border-radius: 0;
+  background: var(--bg);
+  color: var(--ink);
+  font: inherit;
+  font-weight: 400;
+}
+
+input[type="checkbox"],
+input[type="radio"] {
+  width: var(--target-min);
+  height: var(--target-min);
+  accent-color: var(--primary);
+}
+
+input[type="file"] {
+  font: inherit;
+  max-width: 100%;
+}
+
+@media (max-width: 720px) {
+  .app {
+    padding: 0.75rem;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation: none !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+/* Reorder grip and the drop line shown while an item is dragged or moved with the keyboard. */
+.reorder-grip {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: var(--target-min);
+  min-height: var(--control-h);
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  color: var(--ink-muted);
+  cursor: grab;
+  touch-action: none;
+}
+
+.reorder-grip:hover:not(:disabled),
+.reorder-grip[aria-pressed="true"] {
+  background: var(--surface-hover);
+  color: var(--ink);
+}
+
+.reorder-grip:active:not(:disabled) {
+  cursor: grabbing;
+}
+
+.reorder-grip:disabled {
+  cursor: not-allowed;
+  opacity: 0.45;
+}
+
+.reorder-grip:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 1px;
+}
+
+[data-reorder-item] {
+  position: relative;
+}
+
+[data-reorder-item][data-lifted] {
+  opacity: 0.55;
+}
+
+[data-reorder-item][data-drop]::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: 3px;
+  border-radius: 0;
+  background: var(--primary);
+  pointer-events: none;
+}
+
+[data-reorder-item][data-drop="before"]::after {
+  top: -0.3rem;
+}
+
+[data-reorder-item][data-drop="after"]::after {
+  bottom: -0.3rem;
+}
+
+/* The app's own icon: no background, border or filter. Only the loading square has a fill. */
+.app-icon {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  width: var(--icon-sm);
+  height: var(--icon-sm);
+  line-height: 0;
+  color: var(--ink-muted);
+}
+
+.app-icon[data-size="20"] {
+  width: var(--icon-md);
+  height: var(--icon-md);
+}
+
+.app-icon[data-dim="true"] {
+  opacity: 0.4;
+}
+
+.app-icon-img {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.app-icon-img[data-state="loading"] {
+  background: var(--surface-pressed);
+  border-radius: 0;
+}
+
+.app-icon-fallback {
+  color: var(--ink-muted);
+}
+
+/* The page is a control surface, so text selection is off except where people type. */
+input,
+textarea,
+[contenteditable="true"] {
+  -webkit-user-select: text;
+  user-select: text;
+}
+
+/* Overrides of the vendored Grid stylesheet. */
+
+/* Grid's compact key cap is 11px; text is never below 12px. */
+.g-kbd {
+  font-size: var(--text-xs);
+}
+
+.icon {
+  flex: none;
+}
+
+/* Segmented control on native radios: the input covers its label, the checked label takes Grid's selected look.
+   Labels never wrap; when the row is too narrow it scrolls instead of breaking words. */
+.g-seg {
+  /* The padding keeps the focus ring inside the scroll box, the margin cancels it. */
+  box-sizing: border-box;
+  max-width: calc(100% + 6px);
+  margin: -3px;
+  padding: 3px;
+  overflow-x: auto;
+}
+
+.g-seg-item {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  white-space: nowrap;
+}
+
+.g-seg-input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.g-seg-item:has(:checked) {
+  z-index: 1;
+  border-color: var(--primary);
+  background: var(--primary);
+  color: var(--on-primary);
+}
+
+.g-seg-item:has(:focus-visible) {
+  z-index: 2;
+  outline: 2px solid var(--focus);
+  outline-offset: 1px;
+}
+
+/* Grid's compact switch is 18px tall: the hit area grows to the 24px minimum. */
+.g-switch::after {
+  inset: -4px -2px;
+}

@@ -1,0 +1,43 @@
+/* App tokens. Grid's colors, spacing, radius, control sizes and fonts come from vendor/grid.css; this file holds
+   what Grid has no token for, and the overrides that keep Grid's values at the contrast the rules in docs/design.md
+   ask for. contrast.test.ts reads both files. */
+:root {
+  /* Text is in rem, so the browser's text size setting scales it; nothing is smaller than --text-xs. */
+  --text-xs: 0.75rem;
+  --text-sm: 0.8125rem;
+  --text-md: 0.875rem;
+  --text-lg: 1rem;
+  --text-xl: 1.125rem;
+  --text-2xl: 1.25rem;
+  /* Icons are fixed pixels, like the Icon size props in sizes.ts. */
+  --icon-sm: 16px;
+  --icon-md: 20px;
+  --icon-lg: 24px;
+  --badge-size: 16px;
+  /* WCAG 2.5.8: every control is at least --target-min; --control-h is the usual button height. */
+  --target-min: 1.5rem;
+  --control-h: var(--g-h);
+  /* Level meter cells: lit ink, warning above -12 dB, danger above -3 dB; unlit cells keep a tint of their zone, as in Grid. */
+  --meter-on: var(--ink);
+  --meter-warn: var(--warning);
+  --meter-clip: var(--danger);
+  --meter-off: var(--surface-pressed);
+  --meter-warn-off: var(--warning-bg);
+  --meter-clip-off: var(--danger-bg);
+}
+
+:root[data-theme="light"] {
+  color-scheme: light;
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+}
+
+@media (prefers-contrast: more) {
+  :root {
+    --ink-muted: var(--ink);
+    --ink-subtle: var(--ink);
+    --line: var(--line-strong);
+  }
+}
