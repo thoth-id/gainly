@@ -31,7 +31,7 @@ Writes `build/dist/<product_name>-<version>.pkg` and `build/dist/<product_name>.
 - `login` ("Start at login", on by default, no payload): writes and loads the LaunchAgent for the user at the console.
 - `streamdeck` ("Stream Deck plugin", no payload, on by default only when `/Applications/Elgato Stream Deck.app` exists): opens the plugin file with the Stream Deck app, which asks the user to confirm.
 
-The pkg is signed when a "Developer ID Installer" identity is in the keychain and unsigned otherwise. It is not notarized yet, and the app inside is signed with the Apple Development identity, so on other Macs it is for testers only (README quickstart).
+The pkg is signed when a "Developer ID Installer" identity is in the keychain and unsigned otherwise. It is not notarized yet, and the app inside is signed with the Apple Development identity, so build it on the Mac you install it on; there is no published release yet.
 
 `build-app.sh` puts `pkg/uninstall.sh` in the app as `Contents/Resources/uninstall.sh` with the identifiers filled in. It removes everything the pkg installed, the LaunchAgent, the Stream Deck plugin and the receipt; `--purge` also removes state and logs and resets privacy permissions:
 
