@@ -1,0 +1,10 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "allowImportingTsExtensions": false,
+    "rewriteRelativeImportExtensions": true,
+    "noEmit": false
+  },
+  "include": ["src", "../../packages/client/src"],
+  "exclude": ["src/**/*.test.ts", "../../packages/client/src/**/*.test.ts"]
+}

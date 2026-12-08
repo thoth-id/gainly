@@ -1,0 +1,247 @@
+<!doctype html>
+<html lang="en">
+<head>
+	<meta charset="utf-8" />
+	<title>%PRODUCT_NAME%</title>
+	<style>
+		body { margin: 0; padding: 12px; background: #2d2d2d; color: #d8d8d8; font: 12px/1.4 -apple-system, "Segoe UI", sans-serif; }
+		label { display: block; margin: 10px 0 4px; color: #9a9a9a; }
+		.check { display: flex; align-items: center; gap: 6px; margin: 8px 0; color: #d8d8d8; }
+		fieldset { margin: 10px 0 0; padding: 0; border: 0; }
+		legend { padding: 0; color: #9a9a9a; }
+		select { width: 100%; padding: 6px; background: #1e1e1e; color: #d8d8d8; border: 1px solid #555; border-radius: 3px; font: inherit; }
+		#note { margin-top: 12px; color: #e0a040; }
+		[hidden] { display: none; }
+	</style>
+</head>
+<body>
+	<div id="channel-row" hidden>
+		<label for="channel">Channel</label>
+		<select id="channel"></select>
+	</div>
+	<div id="mix-row" hidden>
+		<label for="mix">Mix</label>
+		<select id="mix"></select>
+	</div>
+	<div id="listen-row" hidden>
+		<label for="listen">Headphones play</label>
+		<select id="listen">
+			<option value="cycle">Cycle: Personal, Chat, Stream, none</option>
+			<option value="personal">Personal</option>
+			<option value="chat">Chat</option>
+			<option value="stream">Stream</option>
+			<option value="none">Nothing</option>
+		</select>
+	</div>
+	<div id="scene-row" hidden>
+		<label for="scene">Scene</label>
+		<select id="scene"></select>
+	</div>
+	<div id="sound-row" hidden>
+		<label for="sound">Sound</label>
+		<select id="sound"></select>
+	</div>
+	<div id="talk-row" hidden>
+		<label for="talk-mode">Talk</label>
+		<select id="talk-mode">
+			<option value="ptt-call">Push to talk to the call</option>
+			<option value="call-only">Talk to the call only</option>
+			<option value="stream-only">Talk to the stream only</option>
+			<option value="cough">Cough (silence every mix)</option>
+			<option value="custom">Custom</option>
+		</select>
+		<label class="check"><input type="checkbox" id="talk-latch" /> Latch on tap</label>
+		<label class="check" id="ptt-row"><input type="checkbox" id="ptt" /> Call hears me only while I press</label>
+		<div id="custom-row" hidden>
+			<fieldset>
+				<legend>Open (mic plays)</legend>
+				<label class="check"><input type="checkbox" data-list="open" value="personal" /> Personal</label>
+				<label class="check"><input type="checkbox" data-list="open" value="chat" /> Chat</label>
+				<label class="check"><input type="checkbox" data-list="open" value="stream" /> Stream</label>
+			</fieldset>
+			<fieldset>
+				<legend>Close (mic silent)</legend>
+				<label class="check"><input type="checkbox" data-list="close" value="personal" /> Personal</label>
+				<label class="check"><input type="checkbox" data-list="close" value="chat" /> Chat</label>
+				<label class="check"><input type="checkbox" data-list="close" value="stream" /> Stream</label>
+			</fieldset>
+		</div>
+		<p>Hold the key to talk. A quick tap latches the talk and the next press ends it.</p>
+	</div>
+	<div id="privacy-row" hidden>
+		<label for="privacy-scene">Scene while Privacy is on</label>
+		<select id="privacy-scene"></select>
+		<p>Mutes the mic in every mix. Pressing the key again restores the scene and the mic.</p>
+	</div>
+	<div id="discord-row" hidden>
+		<label for="discord-input">Discord input</label>
+		<select id="discord-input"></select>
+		<label for="discord-output">Discord output</label>
+		<select id="discord-output"></select>
+		<p>Pressing the key sets both in Discord. The key is highlighted while Discord uses them. The Discord lists fill while %PRODUCT_NAME% is connected to Discord.</p>
+	</div>
+	<p id="discord-note" hidden>Needs %PRODUCT_NAME% connected to Discord (set it up in the web interface, Devices). The key follows Discord's own state.</p>
+	<p id="stop-note" hidden>Stops every sound on the soundboard. The key turns red while one is playing.</p>
+	<p id="pause-note" hidden>Pauses what plays in music apps and browsers. Press again to resume only what it paused. The key shows a play icon while paused.</p>
+	<p id="note" hidden>Not connected to %PRODUCT_NAME%. Start the app to fill the lists.</p>
+	<p id="open-note" hidden>Opens the %PRODUCT_NAME% web interface in the default browser.</p>
+
+	<script>
+		const $ = (id) => document.getElementById(id);
+		let socket;
+		let uuid;
+		let kind;
+		let settings = {};
+		let options = { connected: false, channels: [], mixes: [], scenes: [], sounds: [], pushToTalkChat: false, privacyScene: null, discord: { inputs: [], outputs: [], ownInputs: [], ownOutputs: [], defaultInput: "" } };
+
+		window.connectElgatoStreamDeckSocket = (port, inUuid, registerEvent, _info, actionInfo) => {
+			uuid = inUuid;
+			const info = JSON.parse(actionInfo);
+			kind = info.action.split(".").pop();
+			settings = info.payload.settings || {};
+			$("channel-row").hidden = !(kind === "volume" || kind === "mute");
+			$("mix-row").hidden = !(kind === "mute" || kind === "mix-mute");
+			$("scene-row").hidden = kind !== "scene";
+			$("listen-row").hidden = kind !== "listen";
+			$("open-note").hidden = kind !== "open-ui";
+			$("sound-row").hidden = kind !== "sound";
+			$("stop-note").hidden = kind !== "stop-sounds";
+			$("pause-note").hidden = kind !== "pause-media";
+			$("talk-row").hidden = kind !== "talk";
+			$("privacy-row").hidden = kind !== "privacy";
+			$("discord-row").hidden = kind !== "discord-devices";
+			$("discord-note").hidden = kind !== "discord-mute" && kind !== "discord-deafen";
+
+			socket = new WebSocket("ws://127.0.0.1:" + port);
+			socket.onopen = () => {
+				socket.send(JSON.stringify({ event: registerEvent, uuid }));
+				socket.send(JSON.stringify({ event: "sendToPlugin", context: uuid, payload: { event: "getState" } }));
+			};
+			socket.onmessage = (message) => {
+				const data = JSON.parse(message.data);
+				if (data.event === "sendToPropertyInspector") {
+					options = data.payload;
+					fill();
+				} else if (data.event === "didReceiveSettings") {
+					settings = data.payload.settings || {};
+					fill();
+				}
+			};
+			fill();
+		};
+
+		function choices(select, items, current, placeholder) {
+			select.replaceChildren();
+			if (!items.some((i) => i.id === current)) {
+				const empty = new Option(placeholder, "");
+				empty.disabled = true;
+				empty.selected = true;
+				select.append(empty);
+			}
+			for (const item of items) if (!item.hidden || item.id === current) select.append(new Option(item.name, item.id, false, item.id === current));
+		}
+
+		function soundChoices(select, items, current) {
+			select.replaceChildren();
+			if (!items.some((i) => i.id === current)) {
+				const empty = new Option("Select a sound", "");
+				empty.disabled = true;
+				empty.selected = true;
+				select.append(empty);
+			}
+			const groups = new Map();
+			for (const item of items) {
+				const key = item.category || "";
+				groups.set(key, [...(groups.get(key) || []), item]);
+			}
+			for (const [category, list] of groups) {
+				const parent = category ? Object.assign(document.createElement("optgroup"), { label: category }) : select;
+				for (const item of list) parent.append(new Option(item.name, item.id, false, item.id === current));
+				if (category) select.append(parent);
+			}
+		}
+
+		function fill() {
+			choices($("channel"), options.channels, settings.channel, "Select a channel");
+			choices($("mix"), options.mixes, settings.mix || "personal", "Select a mix");
+			choices($("scene"), options.scenes, settings.scene, "Select a scene");
+			soundChoices($("sound"), options.sounds, settings.sound);
+			talkFill();
+			privacyFill();
+			discordFill();
+			$("listen").value = settings.listen || "cycle";
+			$("note").hidden = kind === "listen" || options.connected || kind === "open-ui" || kind === "stop-sounds" || kind === "pause-media" || kind === "discord-mute" || kind === "discord-deafen";
+			if ((kind === "mute" || kind === "mix-mute") && !settings.mix) save({ mix: "personal" });
+		}
+
+		function talkFill() {
+			const mode = settings.mode || "ptt-call";
+			$("talk-mode").value = mode;
+			$("talk-latch").checked = settings.latch !== false;
+			$("ptt-row").hidden = mode !== "ptt-call";
+			$("ptt").checked = options.pushToTalkChat;
+			$("custom-row").hidden = mode !== "custom";
+			for (const box of document.querySelectorAll("[data-list]")) box.checked = (settings[box.dataset.list] || []).includes(box.value);
+		}
+
+		// Privacy keeps its scene in the core, not in the key settings.
+		function privacyFill() {
+			const select = $("privacy-scene");
+			select.replaceChildren(new Option("Stay on the current scene", ""));
+			for (const scene of options.scenes) select.append(new Option(scene.name, scene.id));
+			select.value = options.privacyScene || "";
+		}
+
+		// The app's own devices first, then Discord's, leaving out the ones the first group already names.
+		function discordChoices(select, own, listed, current, unchanged) {
+			const known = new Set(own.map((d) => d.name.toLowerCase()));
+			const discord = listed.filter((d) => !known.has(d.name.toLowerCase()));
+			select.replaceChildren(new Option(unchanged, ""));
+			const group = (label, items) => {
+				if (items.length === 0) return;
+				const parent = Object.assign(document.createElement("optgroup"), { label });
+				for (const item of items) parent.append(new Option(item.name, item.id));
+				select.append(parent);
+			};
+			group("%PRODUCT_NAME% devices", own);
+			group("Discord devices", discord);
+			if (current && ![...select.options].some((o) => o.value === current)) select.append(new Option(current, current));
+			select.value = current;
+		}
+
+		function discordFill() {
+			const d = options.discord;
+			discordChoices($("discord-input"), d.ownInputs, d.inputs, settings.input ?? d.defaultInput, "Leave unchanged");
+			discordChoices($("discord-output"), d.ownOutputs, d.outputs, settings.output ?? "", "Leave unchanged");
+		}
+
+		function toPlugin(payload) {
+			socket.send(JSON.stringify({ event: "sendToPlugin", context: uuid, payload }));
+		}
+
+		function save(patch) {
+			settings = { ...settings, ...patch };
+			socket.send(JSON.stringify({ event: "setSettings", context: uuid, payload: settings }));
+		}
+
+		$("channel").onchange = (e) => save({ channel: e.target.value });
+		$("sound").onchange = (e) => save({ sound: e.target.value });
+		$("scene").onchange = (e) => save({ scene: e.target.value });
+		$("listen").onchange = (e) => save({ listen: e.target.value });
+		$("talk-mode").onchange = (e) => save({ mode: e.target.value });
+		$("talk-latch").onchange = (e) => save({ latch: e.target.checked });
+		$("ptt").onchange = (e) => toPlugin({ event: "setPushToTalk", enabled: e.target.checked });
+		$("privacy-scene").onchange = (e) => toPlugin({ event: "setPrivacyScene", sceneId: e.target.value || null });
+		for (const box of document.querySelectorAll("[data-list]")) {
+			box.onchange = () => {
+				const list = box.dataset.list;
+				const picked = [...document.querySelectorAll("[data-list=" + list + "]")].filter((b) => b.checked).map((b) => b.value);
+				save({ [list]: picked });
+			};
+		}
+		$("discord-input").onchange = (e) => save({ input: e.target.value });
+		$("discord-output").onchange = (e) => save({ output: e.target.value });
+		$("mix").onchange = (e) => save({ mix: e.target.value });
+	</script>
+</body>
+</html>

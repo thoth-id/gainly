@@ -1,0 +1,14 @@
+{
+	"$schema": "https://schemas.elgato.com/streamdeck/plugins/layout.json",
+	"id": "volume",
+	"controller": "Encoder",
+	"items": [
+		{ "key": "card", "type": "pixmap", "rect": [4, 4, 192, 92], "zOrder": 0 },
+		{ "key": "icon", "type": "pixmap", "rect": [16, 12, 24, 24], "zOrder": 1 },
+		{ "key": "title", "type": "text", "rect": [48, 12, 80, 24], "font": { "size": 17, "weight": 700 }, "alignment": "left", "text-overflow": "ellipsis", "zOrder": 1 },
+		{ "key": "mix", "type": "text", "rect": [128, 12, 56, 24], "font": { "size": 13 }, "alignment": "right", "color": "#9a9a9a", "text-overflow": "ellipsis", "zOrder": 1 },
+		{ "key": "gauge", "type": "pixmap", "rect": [16, 44, 130, 52], "zOrder": 1 },
+		{ "key": "value", "type": "text", "rect": [138, 48, 46, 24], "font": { "size": 24, "weight": 700 }, "alignment": "right", "zOrder": 2 },
+		{ "key": "unit", "type": "text", "rect": [148, 72, 36, 14], "font": { "size": 14, "weight": 700 }, "alignment": "right", "zOrder": 2 }
+	]
+}
