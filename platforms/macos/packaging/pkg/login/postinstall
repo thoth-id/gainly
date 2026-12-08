@@ -1,0 +1,27 @@
+#!/bin/sh
+# "Start at login" choice: writes and loads the LaunchAgent for the user at the console.
+# build-pkg.sh fills the __NAME__ placeholders.
+set -u
+
+ID="__ID__"
+SUPPORT="__SUPPORT__"
+
+USER_NAME=$(stat -f %Su /dev/console)
+if [ -z "$USER_NAME" ] || [ "$USER_NAME" = "root" ]; then
+    echo "no user logged in at the console, LaunchAgent not written"
+    exit 0
+fi
+USER_ID=$(id -u "$USER_NAME")
+USER_HOME=$(dscl . -read "/Users/$USER_NAME" NFSHomeDirectory | awk '{print $2}')
+AGENT="$USER_HOME/Library/LaunchAgents/$ID.plist"
+
+sudo -u "$USER_NAME" mkdir -p "$USER_HOME/Library/LaunchAgents" "$USER_HOME/Library/Logs/$SUPPORT"
+sed -e "s|__HOME__|$USER_HOME|g" "$(dirname "$0")/launchagent.plist" | sudo -u "$USER_NAME" tee "$AGENT" >/dev/null
+# bootout returns before the old instance is gone; bootstrapping then fails with error 5.
+i=0
+while launchctl print "gui/$USER_ID/$ID" >/dev/null 2>&1 && [ "$i" -lt 50 ]; do
+    sleep 0.2
+    i=$((i + 1))
+done
+launchctl bootstrap "gui/$USER_ID" "$AGENT"
+exit 0

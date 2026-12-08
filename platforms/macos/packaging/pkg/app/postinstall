@@ -1,0 +1,15 @@
+#!/bin/sh
+# Runs as root after the app and driver are copied. build-pkg.sh fills the __NAME__ placeholders.
+set -u
+
+ID="__ID__"
+DRIVER="/Library/Audio/Plug-Ins/HAL/__DRIVER__"
+STAMP="/private/var/tmp/$ID.driver.sha256"
+
+chown -R root:wheel "$DRIVER"
+NEW=$(find "$DRIVER" -type f -exec shasum -a 256 {} + | awk '{print $1}' | sort | shasum -a 256)
+if [ ! -f "$STAMP" ] || [ "$NEW" != "$(cat "$STAMP")" ]; then
+    killall coreaudiod 2>/dev/null || true
+fi
+rm -f "$STAMP"
+exit 0

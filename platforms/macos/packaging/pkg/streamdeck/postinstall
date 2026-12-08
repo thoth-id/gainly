@@ -1,0 +1,22 @@
+#!/bin/sh
+# "Stream Deck plugin" choice: hands the plugin file to the Stream Deck app of the user at the
+# console, which installs it and asks for confirmation.
+set -u
+
+FILE="$(dirname "$0")/__PRODUCT__.streamDeckPlugin"
+
+USER_NAME=$(stat -f %Su /dev/console)
+if [ -z "$USER_NAME" ] || [ "$USER_NAME" = "root" ]; then
+    echo "no user logged in at the console, Stream Deck plugin not installed"
+    exit 0
+fi
+if ! mdfind "kMDItemCFBundleIdentifier == 'com.elgato.StreamDeck'" | grep -q .; then
+    echo "Stream Deck app not found, plugin not installed"
+    exit 0
+fi
+# The installer deletes its scripts folder when it ends, so the user's app gets its own copy.
+COPY=$(sudo -u "$USER_NAME" mktemp -d)
+cp "$FILE" "$COPY/"
+chown -R "$USER_NAME" "$COPY"
+launchctl asuser "$(id -u "$USER_NAME")" sudo -u "$USER_NAME" open -g -b com.elgato.StreamDeck "$COPY/$(basename "$FILE")"
+exit 0

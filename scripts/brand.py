@@ -245,6 +245,8 @@ def web_brand(b: dict) -> str:
 OUTPUTS = {
     "platforms/macos/audio-driver/generated/branding.h": driver_header,
     "platforms/macos/audio-driver/generated/Info.plist": driver_plist,
+    "platforms/macos/packaging/generated/Info.plist": app_plist,
+    "platforms/macos/packaging/generated/launchagent.plist": launchagent_plist,
     "crates/branding/src/lib.rs": rust_consts,
     "apps/streamdeck/src/generated/brand.ts": streamdeck_ts,
     "apps/web/src/generated/brand.ts": web_brand,
