@@ -48,6 +48,8 @@ export type * from "./generated/Mix.ts";
 export type * from "./generated/MixId.ts";
 export type * from "./generated/MixMeters.ts";
 export type * from "./generated/NewSource.ts";
+export type * from "./generated/NoiseState.ts";
+export type * from "./generated/NoiseSuppression.ts";
 export type * from "./generated/NowPlaying.ts";
 export type * from "./generated/OutputWindow.ts";
 export type * from "./generated/OwnDevice.ts";

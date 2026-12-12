@@ -32,6 +32,11 @@ pub struct Meters {
     /// How far each playing sound is in its clip, 0.0 to 1.0.
     #[serde(default)]
     pub sounds: HashMap<String, f32>,
+    /// The Mic level after noise suppression and before the faders. Only present while the
+    /// suppression is active (ADR-0040).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub mic_processed: Option<[f32; 2]>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, TS)]

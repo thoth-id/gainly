@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/*", "crates/apps/macos", "crates/features/discord", "crates/features/media", "crates/features/now-playing", "crates/features/soundboard", "crates/features/talk", "crates/features/video", "crates/platforms/macos"]
+members = ["crates/*", "crates/apps/macos", "crates/features/discord", "crates/features/media", "crates/features/noise-suppression", "crates/features/now-playing", "crates/features/soundboard", "crates/features/talk", "crates/features/video", "crates/platforms/macos"]
 exclude = ["crates/apps", "crates/features", "crates/platforms"]
 
 [workspace.package]
@@ -11,6 +11,8 @@ publish = false
 [workspace.dependencies]
 assert_no_alloc = "1.1.2"
 block2 = "0.6.2"
+deep_filter = { git = "https://github.com/Rikorose/DeepFilterNet", tag = "v0.5.6", default-features = false, features = ["tract", "default-model"] }
+ndarray = "0.15"
 axum = { version = "0.8", features = ["ws"] }
 objc2 = "0.6.5"
 objc2-app-kit = { version = "0.3.2", default-features = false }
@@ -46,8 +48,10 @@ audio = { path = "crates/audio" }
 api = { path = "crates/api" }
 branding = { path = "crates/branding" }
 control = { path = "crates/control" }
+denoise = { path = "crates/denoise" }
 feature-discord = { path = "crates/features/discord" }
 feature-media = { path = "crates/features/media" }
+feature-noise-suppression = { path = "crates/features/noise-suppression" }
 feature-now-playing = { path = "crates/features/now-playing" }
 feature-soundboard = { path = "crates/features/soundboard" }
 feature-talk = { path = "crates/features/talk" }

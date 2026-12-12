@@ -8,6 +8,7 @@ mod discord;
 mod hardware;
 mod media;
 mod messages;
+mod noise_suppression;
 mod now_playing;
 mod persist;
 mod sound;
@@ -25,6 +26,7 @@ pub use media::{MediaPause, PauseHow, PausedMedia, SkipReason, SkippedMedia};
 pub use messages::{
     ClientMessage, CommandResponse, ImageUploadResponse, Meters, MixMeters, PROTOCOL_VERSION, ServerMessage, SoundUploadResponse,
 };
+pub use noise_suppression::{DEFAULT_NOISE_STRENGTH, NoiseState, NoiseSuppression};
 pub use now_playing::{MediaAction, NowPlaying, Player, PlayerCapabilities, PlayerHint, PlayerSource, PlayerState};
 pub use persist::{LoadOutcome, LoadSource, STATE_VERSION, StateStore};
 pub use sound::{
@@ -57,6 +59,9 @@ mod now_playing_tests;
 
 #[cfg(test)]
 mod discord_tests;
+
+#[cfg(test)]
+mod noise_suppression_tests;
 
 #[cfg(test)]
 mod talk_tests;

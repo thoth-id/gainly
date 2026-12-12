@@ -1,0 +1,22 @@
+.noise {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+}
+
+.noise .g-slider {
+  flex: 1 1 6rem;
+  width: auto;
+  min-width: 6rem;
+}
+
+.noise-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.noise-level {
+  flex: 1 0 100%;
+}

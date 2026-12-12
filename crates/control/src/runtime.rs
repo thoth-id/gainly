@@ -10,13 +10,15 @@ use std::sync::Arc;
 use std::thread;
 use std::time::{Duration, Instant};
 
+use audio::denoiser::DenoiserFactory;
 use audio::engine::Shared;
 use audio::frames::SAMPLE_RATE;
 use audio::gain::{to_dbfs, volume_to_gain};
-use audio::params::{MAX_CHANNELS, Mix as AudioMix, SOUNDBOARD_SLOT};
+use audio::noise::NoiseStatus;
+use audio::params::{MAX_CHANNELS, MIC_SLOT, Mix as AudioMix, SOUNDBOARD_SLOT};
 use model::{
     CaptureStatus, Channel, ChannelKind, Device, DeviceRole, HardwareLevel, HardwareVolume, Meters, MixId, MixMeters, OwnDevice,
-    PlayingChannel, RunningApp, State, choose_target,
+    NoiseState, PlayingChannel, RunningApp, State, choose_target,
 };
 use platform::{Bluetooth, DeviceInfo, Direction, OutputLevel};
 
@@ -27,7 +29,7 @@ use crate::hardware::LevelWish;
 use crate::platform::Platform;
 use crate::worker::{GatePlan, InputPlan, Job, Report, Spec, Topology, WorkerLink};
 
-const SLOT_MIC: usize = 0;
+const SLOT_MIC: usize = MIC_SLOT;
 const SLOT_SYSTEM: usize = 1;
 const SLOT_ALERTS: usize = 3;
 const FIRST_APP_SLOT: usize = SLOT_ALERTS + 1;
@@ -84,6 +86,9 @@ pub struct AudioRuntime {
     personal_applied: u64,
     personal_uid: Option<String>,
     personal_sent: Option<LevelWish>,
+    /// Mic noise suppression as last asked for, applied to every engine the worker builds (ADR-0040).
+    mic_noise: (bool, f32),
+    denoiser: DenoiserFactory,
 }
 
 impl Drop for AudioRuntime {
@@ -126,7 +131,34 @@ impl AudioRuntime {
             personal_applied: 0,
             personal_uid: None,
             personal_sent: None,
+            mic_noise: (false, 1.0),
+            denoiser: denoise::factory(),
         })
+    }
+
+    /// Replaces the noise suppression engine, for tests that must not load the real model.
+    pub fn use_denoiser(&mut self, factory: DenoiserFactory) {
+        self.denoiser = factory;
+    }
+
+    /// Turns noise suppression on the mic on or off and sets its strength, 0 to 1. Loading the
+    /// model happens on a worker thread; `mic_noise_status` shows when it is playing. The wish is
+    /// kept and applied again whenever the engine is rebuilt.
+    pub fn set_mic_noise_suppression(&mut self, enabled: bool, strength: f32) {
+        self.mic_noise = (enabled, strength);
+        self.apply_mic_noise();
+    }
+
+    /// State, delay and missed frames of noise suppression, or none while there is no engine.
+    pub fn mic_noise_status(&self) -> Option<NoiseStatus> {
+        self.shared().map(|shared| shared.noise.status())
+    }
+
+    fn apply_mic_noise(&self) {
+        let (enabled, strength) = self.mic_noise;
+        if let Some(shared) = self.shared() {
+            shared.noise.set(enabled, strength, &self.denoiser);
+        }
     }
 
     pub fn with_watchdog(mut self, after: Duration) -> AudioRuntime {
@@ -262,6 +294,7 @@ impl AudioRuntime {
 
     /// Writes channel and mix volumes and mutes into the engine's gain targets. Cheap: no device calls.
     pub fn apply_params(&mut self, state: &State) {
+        self.apply_mic_noise();
         self.send_level(state);
         let device_volume = self.personal_device_volume(state);
         let Some(shared) = self.shared() else { return };
@@ -605,10 +638,13 @@ impl AudioRuntime {
                     .map(|c| (c.id.clone(), MixMeters { personal: floor, chat: floor, stream: floor }))
                     .collect(),
                 sounds: HashMap::new(),
+                mic_processed: None,
             };
         };
         let meters = &shared.meters;
         let db = |peak: [f32; 2]| [to_dbfs(peak[0]), to_dbfs(peak[1])];
+        let mic_processed = db(meters.take_mic_processed());
+        let processed = state.noise_suppression.state == NoiseState::Active;
         Meters {
             channels: state
                 .channels
@@ -635,6 +671,7 @@ impl AudioRuntime {
                 })
                 .collect(),
             sounds: HashMap::new(),
+            mic_processed: processed.then_some(mic_processed),
         }
     }
 

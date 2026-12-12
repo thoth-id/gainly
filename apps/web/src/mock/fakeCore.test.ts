@@ -5,7 +5,7 @@ import { SAMPLE_COMMANDS } from "./sampleCommands.ts";
 import { applyCommand, initialState } from "./testCore.ts";
 
 test("the fake core starts with every part of the state", () => {
-  const keys = ["revision", "product", "engine", "devices", "selection", "mic", "channels", "mixes", "overrides", "runningApps", "dialMix", "listen", "hardwareVolume", "hardwareTarget", "video", "talk", "privacy", "sounds", "playing", "mediaPause", "nowPlaying", "discord"];
+  const keys = ["revision", "product", "engine", "devices", "selection", "mic", "channels", "mixes", "overrides", "runningApps", "dialMix", "listen", "hardwareVolume", "hardwareTarget", "video", "talk", "privacy", "noiseSuppression", "sounds", "playing", "mediaPause", "nowPlaying", "discord"];
   assert.deepEqual(Object.keys(initialState()).sort(), keys.sort());
 });
 

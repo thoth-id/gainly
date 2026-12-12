@@ -16,6 +16,7 @@ branding.workspace = true
 control.workspace = true
 feature-media.workspace = true
 feature-discord.workspace = true
+feature-noise-suppression.workspace = true
 feature-now-playing.workspace = true
 feature-soundboard.workspace = true
 feature-talk.workspace = true

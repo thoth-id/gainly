@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { ICON_PATHS, type Discord, type Meters, type Mix, type MixId, type State } from "@app/client";
 import { brand } from "./generated/brand.ts";
-import { dialCard, dialDelta, dialGauge, dialIcon, dialView, keyImage, meterPercent, mixMuteKeyView, muteKeyView, nextMix, sceneCommand, sceneKeyView, soundCommand, soundKeyImage, soundKeyView, statusImage, stopAllSoundsKeyView, listenCommand, listenKeyView, nextListen, pauseMediaCommand, pauseMediaKeyView, inspectorCommand, privacyCommand, privacyKeyView, talkCommand, talkKeyCard, talkKeyImage, talkKeyView, keyCard, soundKeyCard, stateKeyCard, openUiCard, statusCard, talkMixes, TalkGesture, TAP_MS, VIRTUAL_CHAT_UID, discordDeafenCommand, discordDeafenKeyView, discordDevicesCommand, discordDevicesKeyView, discordMuteCommand, discordMuteKeyView, resolveDiscordDevice } from "./view.ts";
+import { dialCard, dialDelta, dialGauge, dialIcon, dialView, keyImage, meterPercent, mixMuteKeyView, muteKeyView, nextMix, sceneCommand, sceneKeyView, soundCommand, soundKeyImage, soundKeyView, statusImage, stopAllSoundsKeyView, listenCommand, listenKeyView, nextListen, pauseMediaCommand, pauseMediaKeyView, inspectorCommand, privacyCommand, privacyKeyView, noiseCommand, noiseKeyCard, noiseKeyImage, noiseKeyView, talkCommand, talkKeyCard, talkKeyImage, talkKeyView, keyCard, soundKeyCard, stateKeyCard, openUiCard, statusCard, talkMixes, TalkGesture, TAP_MS, VIRTUAL_CHAT_UID, discordDeafenCommand, discordDeafenKeyView, discordDevicesCommand, discordDevicesKeyView, discordMuteCommand, discordMuteKeyView, resolveDiscordDevice } from "./view.ts";
 
 const send = (volume: number, muted: boolean) => ({ volume, muted });
 const idle = { active: false, reasons: [] };
@@ -58,6 +58,7 @@ const state: State = {
 	playing: [],
 	talk: { pushToTalk: [], active: null, mutedSpeech: false },
 	privacy: { enabled: false, sceneId: null },
+	noiseSuppression: { enabled: false, strength: 0.7, state: "off", latencyMs: 0, misses: 0 },
 	mediaPause: { paused: [], skipped: [] },
 	nowPlaying: { watching: false, players: [], updatedAt: 0 },
 	discord: { status: "off", message: null, configured: false, inputId: null, outputId: null, inputDevices: [], outputDevices: [], mute: false, deaf: false },
@@ -428,6 +429,34 @@ test("the press that ends a latched talk stops it and ignores its release", () =
 	assert.equal(gesture.up(true), "none");
 	assert.equal(gesture.up(true), "none");
 	assert.equal(gesture.down(false), "start");
+});
+
+function withNoise(patch: Partial<State["noiseSuppression"]>): State {
+	return { ...state, noiseSuppression: { ...state.noiseSuppression, ...patch } };
+}
+
+test("the noise key shows off, loading, on and failed", () => {
+	assert.deepEqual(noiseKeyView(state), { kind: "ready", label: "Noise", status: "off" });
+	assert.equal(noiseKeyView(null).kind, "offline");
+	const loading = noiseKeyView(withNoise({ enabled: true, state: "loading" }));
+	const idle = noiseKeyView(withNoise({ enabled: true, state: "off" }));
+	assert.deepEqual(idle, loading, "turned on but the engine not reported yet counts as loading");
+	const active = noiseKeyView(withNoise({ enabled: true, state: "active", latencyMs: 41 }));
+	const failed = noiseKeyView(withNoise({ enabled: true, state: "failed" }));
+	if (loading.kind !== "ready" || active.kind !== "ready" || failed.kind !== "ready") throw new Error("expected ready views");
+	const art = { path: ICON_PATHS.graphic_eq };
+	assert.deepEqual(noiseKeyCard(loading), { tone: "accent", art, label: "Noise", badge: "LOADING" });
+	assert.deepEqual(noiseKeyCard(active), { tone: "live", art, label: "Noise", badge: "ON" });
+	assert.deepEqual(noiseKeyCard(failed), { tone: "alert", art, label: "Noise", badge: "FAILED" });
+	assert.deepEqual(noiseKeyCard({ kind: "ready", label: "Noise", status: "off" }), { tone: "normal", art, label: "Noise" });
+	assert.match(noiseKeyImage(active), /^data:image\/svg\+xml/);
+});
+
+test("the noise command toggles the stored setting and a failed key turns it off first", () => {
+	assert.deepEqual(noiseCommand(state), { type: "setNoiseSuppression", enabled: true });
+	assert.deepEqual(noiseCommand(withNoise({ enabled: true, state: "active" })), { type: "setNoiseSuppression", enabled: false });
+	assert.deepEqual(noiseCommand(withNoise({ enabled: true, state: "failed" })), { type: "setNoiseSuppression", enabled: false });
+	assert.equal(noiseCommand(null), null);
 });
 
 test("privacy key and command toggle setPrivacy", () => {

@@ -7,6 +7,7 @@ use std::time::Instant;
 
 use api::Request;
 use audio::engine::Shared;
+use audio::noise::NoiseStatus;
 use model::{Command, Meters, State};
 
 use crate::control_thread::{Message, Session};
@@ -86,6 +87,16 @@ impl<'a> Context<'a> {
 
     pub fn shared(&self) -> Option<&Arc<Shared>> {
         self.session.runtime.shared()
+    }
+
+    /// Turns noise suppression on the mic on or off and sets its strength, 0 to 1 (ADR-0040).
+    pub fn set_mic_noise_suppression(&mut self, enabled: bool, strength: f32) {
+        self.session.runtime.set_mic_noise_suppression(enabled, strength);
+    }
+
+    /// None while there is no audio engine.
+    pub fn mic_noise_status(&self) -> Option<NoiseStatus> {
+        self.session.runtime.mic_noise_status()
     }
 
     pub fn chat_in_use(&self) -> bool {

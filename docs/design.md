@@ -221,6 +221,10 @@ ADR-0026. A button in the Audio header and on Now playing (`X`): `Pause media` w
 
 ADR-0030. Push to talk is a toggle per visible mix under the Mic row in Audio (mix icon and name, `aria-pressed`). The Mic row shows `On air` (success) while a Talk key runs or `You're muted` (danger) while the mic hears speech nobody gets; the second wins. The badge is `role="status"`. Talk and Privacy (`B`) sit in the sidebar Mic block. There is no hold-to-talk and no Talk modes panel in the web UI; Talk is a Stream Deck key.
 
+### Noise suppression
+
+ADR-0040. Under the Mic row in Audio: a `Noise suppression` toggle (`aria-pressed`, graphic-eq icon) and, while it is on, a strength slider with its percent (applied when the pointer or key is released). A badge next to the toggle, `role="status"`, shows `Loading` with a spinner while the model loads, the added delay such as `+41 ms` (success) while it cleans, and `Failed` (danger) if the model could not load; the title explains each. Nothing shows while it is off.
+
 ### Capture switches
 
 ADR-0018 and ADR-0019. The Mic row has a power toggle (`aria-pressed`) and a badge: `Live` (success) only while the mic is open, neutral `Idle` when closed, `Off` when switched off, with a title that says why. A switched-off row dims its sends and meter to 0.45 but keeps the name and badge legible. System, Alerts and app channels show the same badge without a power toggle: `Live` while the source is read, otherwise `Idle`. The soundboard has none. Video has its own badge and a Video capture switch.
@@ -232,6 +236,8 @@ A switch in the settings popover (and `D`), saved per browser in `localStorage` 
 ## Stream Deck keys
 
 The keys use the same glyphs as the web (shared `scripts/icons.mjs`) and no user colors. Keys are black with a light glyph and label; an on key is inverted (light fill, dark glyph). On air stays green and muted stays red, as state. A sound key is inverted while playing, with a `Playing` pill. Dials are a neutral dark card with a green level arc and a 2px red frame when muted. Text is IBM Plex Sans with a Helvetica fallback.
+
+Noise key (ADR-0040): graphic-eq glyph and `Noise`; plain while off, green with `ON` while it cleans the mic, blue with `LOADING` while the model loads and red with `FAILED` if it could not.
 
 Discord keys (ADR-0035): Discord Devices (headset glyph, `Discord`, blue with a `SET` pill while Discord uses the chosen devices), Discord Mute (mic, red with `MUTED`) and Discord Deafen (headphones, red with `DEAF`; the volume-off glyph while on). While Discord is not connected all three are gray or amber status cards: `Discord off`, `Connecting`, `Authorize`, `Error`; pressing then does nothing.
 

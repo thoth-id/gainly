@@ -4,6 +4,7 @@ use std::sync::atomic::{AtomicU32, Ordering};
 use crate::frames::CHANNELS;
 
 pub const MAX_CHANNELS: usize = 16;
+pub const MIC_SLOT: usize = 0;
 pub const SOUNDBOARD_SLOT: usize = 2;
 pub const MIX_COUNT: usize = 3;
 pub const MAX_GAIN: f32 = 4.0;
@@ -114,6 +115,7 @@ pub struct Meters {
     channels: [[AtomicU32; CHANNELS]; MAX_CHANNELS],
     mixes: [[AtomicU32; CHANNELS]; MIX_COUNT],
     sends: [[[AtomicU32; CHANNELS]; MIX_COUNT]; MAX_CHANNELS],
+    mic_processed: [AtomicU32; CHANNELS],
 }
 
 fn record_into(cells: &[AtomicU32; CHANNELS], peak: [f32; CHANNELS]) {
@@ -132,6 +134,7 @@ impl Meters {
             channels: array::from_fn(|_| array::from_fn(|_| AtomicU32::new(0))),
             mixes: array::from_fn(|_| array::from_fn(|_| AtomicU32::new(0))),
             sends: array::from_fn(|_| array::from_fn(|_| array::from_fn(|_| AtomicU32::new(0)))),
+            mic_processed: array::from_fn(|_| AtomicU32::new(0)),
         }
     }
 
@@ -150,6 +153,11 @@ impl Meters {
         }
     }
 
+    /// Records the Mic peak after the noise suppression insert, before the send faders.
+    pub fn record_mic_processed(&self, peak: [f32; CHANNELS]) {
+        record_into(&self.mic_processed, peak);
+    }
+
     pub fn record_mix(&self, mix: Mix, peak: [f32; CHANNELS]) {
         record_into(&self.mixes[mix as usize], peak);
     }
@@ -160,6 +168,10 @@ impl Meters {
 
     pub fn take_send(&self, slot: usize, mix: Mix) -> [f32; CHANNELS] {
         self.sends.get(slot).map_or([0.0; CHANNELS], |row| take_from(&row[mix as usize]))
+    }
+
+    pub fn take_mic_processed(&self) -> [f32; CHANNELS] {
+        take_from(&self.mic_processed)
     }
 
     pub fn take_mix(&self, mix: Mix) -> [f32; CHANNELS] {

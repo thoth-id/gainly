@@ -81,6 +81,7 @@ interface State {
   video: VideoState;            // see Video below
   talk: Talk;                   // push-to-talk mixes, the talk in progress and "you're muted"; see Talk and Privacy below
   privacy: Privacy;             // see Talk and Privacy below
+  noiseSuppression: NoiseSuppression; // noise suppression on the mic; see Noise suppression below
   sounds: Sound[];              // the soundboard, order = display order; see Soundboard below
   playing: string[];            // ids of the sounds playing now; runtime only
   mediaPause: MediaPause;       // what Pause media paused and skipped; runtime only; see Pause media below
@@ -234,7 +235,7 @@ interface AppOverride { bundleId: string; appName: string; channelId: string; ac
 interface RunningApp { bundleId: string; name: string; pid: number; iconVersion: string | null }   // iconVersion: build and short version of the installed app, null when unknown
 ```
 
-Defaults on first start: channels `mic` (Mic), `system` (System), `alerts` (Alerts) and `soundboard` (Soundboard); all sends at 1.0 unmuted, except `system` to `chat` muted (avoids sending the call back to itself) and `alerts` to `chat` and `stream` muted (alert sounds are for the headphones only; ADR-0027). A stored state without the soundboard channel gets it after `system` when it loads; one without `alerts` (version 5 and older) gets it right after `system`, with those defaults. `state.json` is version 7; an older build cannot read it and falls back to the last version 6 backup. `selection` starts as null for both roles: a channel or mix with no selected device is silent until a client selects one (the core never picks a device on its own, so a headset microphone is not switched to its call mode by surprise). Mix destinations: `personal` to the selected real output (empty string while none), `chat` to `Virtual Chat`, `stream` to `Virtual Stream`.
+Defaults on first start: channels `mic` (Mic), `system` (System), `alerts` (Alerts) and `soundboard` (Soundboard); all sends at 1.0 unmuted, except `system` to `chat` muted (avoids sending the call back to itself) and `alerts` to `chat` and `stream` muted (alert sounds are for the headphones only; ADR-0027). A stored state without the soundboard channel gets it after `system` when it loads; one without `alerts` (version 5 and older) gets it right after `system`, with those defaults. `state.json` is version 8; an older build cannot read it and falls back to the last version 7 backup. `selection` starts as null for both roles: a channel or mix with no selected device is silent until a client selects one (the core never picks a device on its own, so a headset microphone is not switched to its call mode by surprise). Mix destinations: `personal` to the selected real output (empty string while none), `chat` to `Virtual Chat`, `stream` to `Virtual Stream`.
 
 ## Meters
 
@@ -244,10 +245,11 @@ interface Meters {
   mixes: Record<MixId, [number, number]>;      // after the mix fader and mute
   sends: Record<string, Record<MixId, [number, number]>>;  // per channel and mix, after the send fader
   sounds: Record<string, number>;              // playing sounds only: how far into the clip, 0.0 to 1.0
+  micProcessed?: [number, number];             // Mic peak L, R in dBFS after noise suppression, before the faders; only present while noiseSuppression.state is "active"
 }
 ```
 
-A send level is the channel's input peak times the send's own gain: the send volume through the fader taper (0.5 is -30 dB) and 0 while the send is muted, so it is -120. For the Mic that gain is the effective one (see Talk and Privacy): a push-to-talk mix, Privacy or a talk's `close` shows -120 even when the send is not muted. The mix fader is not part of it. A channel without an engine slot has no entry in `sends`; clients treat it as -120. Clients that ignore `sends` or `sounds` keep working.
+A send level is the channel's input peak times the send's own gain: the send volume through the fader taper (0.5 is -30 dB) and 0 while the send is muted, so it is -120. For the Mic that gain is the effective one (see Talk and Privacy): a push-to-talk mix, Privacy or a talk's `close` shows -120 even when the send is not muted. The mix fader is not part of it. A channel without an engine slot has no entry in `sends`; clients treat it as -120. `micProcessed` is the same peak window as `channels.mic`, taken after the noise suppression insert (see Noise suppression); it is absent while suppression is off, loading or failed. Clients that ignore `sends`, `sounds` or `micProcessed` keep working.
 
 ## Commands
 
@@ -281,6 +283,7 @@ type Command =
   | { type: "setPushToTalk"; mix: MixId; enabled: boolean }
   | { type: "setPrivacy"; enabled: boolean }
   | { type: "setPrivacyScene"; sceneId: string | null }              // errors for an unknown scene
+  | { type: "setNoiseSuppression"; enabled?: boolean; strength?: number } // see Noise suppression below
   | { type: "pauseMedia" }                                           // see Pause media below
   | { type: "resumeMedia" }
   | { type: "watchNowPlaying"; enabled: boolean }                    // see Now Playing below
@@ -322,6 +325,25 @@ interface Privacy {
 - When the call ends (no app uses Virtual Chat any more, 3 s after the last use like the mic's hold), the core ends any talk. Privacy stays on until a client turns it off.
 - `mutedSpeech` is not computed while a talk runs or its release hold lasts.
 - Errors: `setPrivacyScene` with an unknown scene.
+
+## Noise suppression
+
+The core cleans the mic once, before any mix gets it (ADR-0040): keyboard, desk knocks, fans and background voices are turned down, and the sends, the stream and the call all hear the cleaned signal. The channel meter (`meters.channels.mic`) and the "you're muted" check keep reading the raw mic; `meters.micProcessed` is the cleaned level, before the send faders.
+
+```ts
+interface NoiseSuppression {
+  enabled: boolean;             // stored (state version 8), default false
+  strength: number;             // 0 (light) to 1 (strongest). Stored, default 0.7
+  state: "off" | "loading" | "active" | "failed";  // runtime only
+  latencyMs: number;            // delay the mic has now; 0 unless active. Runtime only
+  misses: number;               // frames played uncleaned because the worker was late, since the app started. Runtime only
+}
+```
+
+- `setNoiseSuppression { enabled?, strength? }` sets the fields sent and keeps the others. `strength` outside 0 to 1 is an error and changes nothing. A file older than version 8 loads with it off at the default strength.
+- Turning it on loads the model in the background: `state` is `loading` until the first cleaned audio plays, then `active`. It is also `loading` while the mic is closed, because the engine only runs while the mic is open (ADR-0018). `failed` means the model could not load; `enabled` stays true and turning it off and on again tries again.
+- While `active` the mic reaches every mix `latencyMs` later (about 41 ms). Off adds no delay.
+- Runtime fields change at most four times a second, `misses` at most every 2 s, and nothing is published while they stay the same.
 
 ## Pause media
 

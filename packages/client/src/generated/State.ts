@@ -10,6 +10,7 @@ import type { MediaPause } from "./MediaPause";
 import type { MicStatus } from "./MicStatus";
 import type { Mix } from "./Mix";
 import type { MixId } from "./MixId";
+import type { NoiseSuppression } from "./NoiseSuppression";
 import type { NowPlaying } from "./NowPlaying";
 import type { Privacy } from "./Privacy";
 import type { RunningApp } from "./RunningApp";
@@ -35,7 +36,11 @@ hardwareTarget: string | null, video: VideoState,
 /**
  * Push-to-talk mixes (stored), the talk in progress and the "you're muted" flag (ADR-0030).
  */
-talk: Talk, privacy: Privacy, sounds: Array<Sound>, 
+talk: Talk, privacy: Privacy, 
+/**
+ * Noise suppression on the mic: the stored settings and how the engine is doing (ADR-0040).
+ */
+noiseSuppression: NoiseSuppression, sounds: Array<Sound>, 
 /**
  * Ids of the sounds playing now. Runtime only: never stored.
  */

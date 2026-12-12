@@ -550,6 +550,39 @@ export function privacyKeyView(state: State | null): StateKeyView {
 	return { kind: "ready", title: "Privacy", state: state.privacy.enabled ? 1 : 0 };
 }
 
+export type NoiseKeyView =
+	| { kind: "offline" }
+	| { kind: "ready"; label: string; status: "off" | "loading" | "active" | "failed" };
+
+export function noiseKeyView(state: State | null): NoiseKeyView {
+	if (!state) return { kind: "offline" };
+	const { enabled, state: engine } = state.noiseSuppression;
+	return { kind: "ready", label: "Noise", status: enabled ? (engine === "off" ? "loading" : engine) : "off" };
+}
+
+export function noiseKeyCard(view: Extract<NoiseKeyView, { kind: "ready" }>): KeyCard {
+	const art = { path: ICON_PATHS.graphic_eq };
+	switch (view.status) {
+		case "off":
+			return { tone: "normal", art, label: view.label };
+		case "loading":
+			return { tone: "accent", art, label: view.label, badge: "LOADING" };
+		case "active":
+			return { tone: "live", art, label: view.label, badge: "ON" };
+		case "failed":
+			return { tone: "alert", art, label: view.label, badge: "FAILED" };
+	}
+}
+
+export function noiseKeyImage(view: Extract<NoiseKeyView, { kind: "ready" }>): string {
+	return cardImage(noiseKeyCard(view));
+}
+
+export function noiseCommand(state: State | null): Command | null {
+	if (!state) return null;
+	return { type: "setNoiseSuppression", enabled: !state.noiseSuppression.enabled };
+}
+
 export function privacyCommand(state: State | null): Command | null {
 	if (!state) return null;
 	return { type: "setPrivacy", enabled: !state.privacy.enabled };

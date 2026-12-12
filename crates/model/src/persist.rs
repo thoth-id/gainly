@@ -9,6 +9,7 @@ use crate::appearance::{Appearance, IconId};
 use crate::command::{MAX_CHANNELS, checked_name};
 use crate::devices::{MAX_REMEMBERED, remembered_stub};
 use crate::hardware::HardwareVolume;
+use crate::noise_suppression::DEFAULT_NOISE_STRENGTH;
 use crate::sound::{MAX_SOUND_MS, MAX_SOUNDS, Sound, checked_category, checked_emoji, sound_file_is_valid};
 use crate::state::{ALERTS_CHANNEL_ID, AppOverride, CaptureStatus, Channel, ChannelKind, Device, Devices, Listen, MixId, SOUNDBOARD_CHANNEL_ID, Selection, State};
 use crate::video::{
@@ -24,7 +25,8 @@ use crate::video::{
 /// 6 added the alerts channel; older files get it after the system channel.
 /// 7 added the push-to-talk mixes and the privacy scene; older files load with no push-to-talk
 /// mix and the Be right back scene as the privacy scene, when it exists.
-pub const STATE_VERSION: u32 = 7;
+/// 8 added noise suppression on the mic; older files load with it off at the default strength.
+pub const STATE_VERSION: u32 = 8;
 const OLDEST_READABLE_VERSION: u32 = 1;
 
 const STATE_FILE: &str = "state.json";
@@ -51,6 +53,10 @@ struct StoredSource {
     name: String,
     #[serde(flatten)]
     kind: SourceKind,
+}
+
+fn default_noise_strength() -> f32 {
+    DEFAULT_NOISE_STRENGTH
 }
 
 fn enabled_by_default() -> bool {
@@ -218,6 +224,12 @@ struct StoredState {
     /// Missing in files older than version 7, which get the default scene. A null is a choice.
     #[serde(default)]
     privacy_scene_id: Option<String>,
+    /// Missing in files older than version 8.
+    #[serde(default)]
+    noise_suppression_enabled: bool,
+    /// Missing in files older than version 8.
+    #[serde(default = "default_noise_strength")]
+    noise_suppression_strength: f32,
 }
 
 impl StoredState {
@@ -238,6 +250,8 @@ impl StoredState {
             device_icons: state.devices.icons.iter().map(|(uid, icon)| (uid.clone(), icon_text(*icon))).collect(),
             push_to_talk: state.talk.push_to_talk.clone(),
             privacy_scene_id: state.privacy.scene_id.clone(),
+            noise_suppression_enabled: state.noise_suppression.enabled,
+            noise_suppression_strength: state.noise_suppression.strength,
         }
     }
 
@@ -324,6 +338,8 @@ impl StoredState {
         } else {
             self.privacy_scene_id.filter(|id| state.video.scenes.iter().any(|s| &s.id == id))
         };
+        state.noise_suppression.enabled = self.noise_suppression_enabled;
+        state.noise_suppression.strength = if self.noise_suppression_strength.is_finite() { unit(self.noise_suppression_strength) } else { DEFAULT_NOISE_STRENGTH };
         Ok(state)
     }
 }

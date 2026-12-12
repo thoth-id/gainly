@@ -1,4 +1,4 @@
-import { keyImage, soundKeyImage, stateKeyImage, statusImage, talkKeyImage, type KeyView, type SoundKeyView, type StateKeyKind, type StateKeyView, type StatusTone, type TalkKeyView } from "../view.ts";
+import { keyImage, noiseKeyImage, soundKeyImage, stateKeyImage, statusImage, talkKeyImage, type KeyView, type NoiseKeyView, type SoundKeyView, type StateKeyKind, type StateKeyView, type StatusTone, type TalkKeyView } from "../view.ts";
 
 interface KeyTarget {
 	id: string;
@@ -69,6 +69,21 @@ export async function renderTalkKey(action: KeyTarget, view: TalkKeyView, last: 
 	if (view.kind === "ready") {
 		await action.setState(view.status === "onAir" ? 1 : 0);
 		await action.setImage(talkKeyImage(view));
+		await action.setTitle("");
+		return;
+	}
+	await action.setImage(statusImage("offline"));
+	await action.setTitle("");
+}
+
+export async function renderNoiseKey(action: KeyTarget, view: NoiseKeyView, last: Map<string, string>): Promise<void> {
+	const signature = JSON.stringify(view);
+	if (last.get(action.id) === signature) return;
+	last.set(action.id, signature);
+
+	if (view.kind === "ready") {
+		await action.setState(view.status === "off" ? 0 : 1);
+		await action.setImage(noiseKeyImage(view));
 		await action.setTitle("");
 		return;
 	}

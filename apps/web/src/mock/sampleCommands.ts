@@ -44,6 +44,7 @@ export const SAMPLE_COMMANDS: Record<Command["type"], Command> = {
   setPushToTalk: { type: "setPushToTalk", mix: "chat", enabled: true },
   setPrivacy: { type: "setPrivacy", enabled: true },
   setPrivacyScene: { type: "setPrivacyScene", sceneId: null },
+  setNoiseSuppression: { type: "setNoiseSuppression", enabled: true },
   updateSound: { type: "updateSound", sound: "snd-horn", name: "Horn" },
   removeSound: { type: "removeSound", sound: "snd-horn" },
   moveSound: { type: "moveSound", sound: "snd-horn", index: 0 },

@@ -11,6 +11,7 @@ use control::platform::Platform;
 use control::{AudioRuntime, Control, Mailbox, Message, connection_closed, submitter, subscribe};
 use feature_discord::DiscordRuntime;
 use feature_media::MediaRuntime;
+use feature_noise_suppression::NoiseSuppression;
 use feature_now_playing::NowPlayingRuntime;
 use feature_soundboard::Soundboard;
 use feature_talk::Talk;
@@ -134,6 +135,7 @@ fn run(platform: Platform) -> Result<(), String> {
     let control = control
         .register(video_runtime)
         .register(Talk::default())
+        .register(NoiseSuppression::default())
         .register(Soundboard::new(sounds_dir))
         .register(media)
         .register(now_playing)

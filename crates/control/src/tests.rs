@@ -17,6 +17,7 @@ mod audio_routing;
 mod control;
 mod devices;
 mod features;
+mod noise;
 mod shared_audio;
 mod talk;
 mod volume_keys;

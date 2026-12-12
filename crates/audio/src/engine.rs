@@ -8,7 +8,8 @@ use rtrb::{Consumer, Producer, RingBuffer};
 use crate::bridge::{BridgeConsumer, BridgeProducer};
 use crate::frames::{CHANNELS, MAX_BLOCK_FRAMES, peak};
 use crate::mixer::Mixer;
-use crate::params::{MAX_CHANNELS, MIX_COUNT, Meters, Mix, MixerParams, SOUNDBOARD_SLOT};
+use crate::noise::{MicInsert, NoiseSuppression};
+use crate::params::{MAX_CHANNELS, MIC_SLOT, MIX_COUNT, Meters, Mix, MixerParams, SOUNDBOARD_SLOT};
 use crate::shm::SharedInput;
 use crate::soundboard::{PlayingSounds, SoundControl, Voices};
 
@@ -22,16 +23,18 @@ pub struct Shared {
     pub playing: PlayingSounds,
     /// Soundboard commands. Only the control side locks it; the IO thread never does.
     pub sounds: Mutex<SoundControl>,
+    pub noise: NoiseSuppression,
 }
 
 impl Shared {
-    fn new(sounds: SoundControl) -> Shared {
+    fn new(sounds: SoundControl, noise: NoiseSuppression) -> Shared {
         Shared {
             params: MixerParams::new(),
             meters: Meters::new(),
             blocks: AtomicU64::new(0),
             playing: PlayingSounds::new(),
             sounds: Mutex::new(sounds),
+            noise,
         }
     }
 }
@@ -51,6 +54,7 @@ pub enum Retired {
     Input(Box<BridgeConsumer>),
     Shared(Box<SharedInput>),
     Output(Box<BridgeProducer>),
+    Insert(Box<MicInsert>),
 }
 
 /// The chat mix is returned to the caller (it is the master device's output); the personal and
@@ -59,6 +63,8 @@ pub struct Engine {
     shared: Arc<Shared>,
     commands: Consumer<Command>,
     retired: Producer<Retired>,
+    inserts: Consumer<Box<MicInsert>>,
+    insert: Option<Box<MicInsert>>,
     inputs: [Option<Box<BridgeConsumer>>; MAX_CHANNELS],
     memory: [Option<Box<SharedInput>>; MAX_CHANNELS],
     /// Sample time after the last block, for callers that do not pass a time.
@@ -81,7 +87,8 @@ pub struct EngineHandle {
 
 pub fn engine() -> (Engine, EngineHandle) {
     let (voices, sounds) = Voices::new();
-    let shared = Arc::new(Shared::new(sounds));
+    let (noise, inserts) = NoiseSuppression::new();
+    let shared = Arc::new(Shared::new(sounds, noise));
     let (command_tx, command_rx) = RingBuffer::new(QUEUE_CAPACITY);
     let (retired_tx, retired_rx) = RingBuffer::new(QUEUE_CAPACITY);
     let block = || vec![0.0_f32; MAX_BLOCK_FRAMES * CHANNELS];
@@ -89,6 +96,8 @@ pub fn engine() -> (Engine, EngineHandle) {
         shared: Arc::clone(&shared),
         commands: command_rx,
         retired: retired_tx,
+        inserts,
+        insert: None,
         inputs: array::from_fn(|_| None),
         memory: array::from_fn(|_| None),
         clock: 0,
@@ -112,6 +121,11 @@ impl EngineHandle {
     pub fn send(&mut self, command: Command) -> Result<(), Command> {
         self.collect_retired();
         self.commands.push(command).map_err(|rtrb::PushError::Full(command)| command)
+    }
+
+    #[cfg(test)]
+    pub(crate) fn retired_for_tests(&mut self) -> Result<Retired, rtrb::PopError> {
+        self.retired.pop()
     }
 
     pub fn collect_retired(&mut self) {
@@ -167,10 +181,12 @@ impl Engine {
         rest.fill(0.0);
 
         let stride = MAX_BLOCK_FRAMES * CHANNELS;
+        let mut insert_done = false;
         for (slot, (input, buffer)) in
             self.inputs.iter_mut().zip(self.input_buffers.chunks_exact_mut(stride)).enumerate()
         {
             let buffer = &mut buffer[..samples];
+            let open = input.is_some() || self.memory[slot].is_some();
             match (input, &self.memory[slot]) {
                 _ if slot == SOUNDBOARD_SLOT => self.voices.render(buffer, &self.shared.playing),
                 (_, Some(memory)) => memory.read(sample_time, buffer),
@@ -179,7 +195,21 @@ impl Engine {
             }
             let level = peak(buffer);
             self.shared.meters.record_channel(slot, level);
-            self.shared.meters.record_sends(slot, level, self.shared.params.send_gains(slot));
+            let sent = match self.insert.as_mut() {
+                Some(insert) if slot == MIC_SLOT => {
+                    insert_done = insert.process(buffer, open);
+                    let cleaned = peak(buffer);
+                    self.shared.meters.record_mic_processed(cleaned);
+                    cleaned
+                }
+                _ => level,
+            };
+            self.shared.meters.record_sends(slot, sent, self.shared.params.send_gains(slot));
+        }
+        if insert_done {
+            if let Some(insert) = self.insert.take() {
+                self.retire(Retired::Insert(insert));
+            }
         }
 
         let buffers = &self.input_buffers;
@@ -205,6 +235,12 @@ impl Engine {
 
     fn apply_commands(&mut self) {
         self.voices.apply_commands();
+        while let Ok(insert) = self.inserts.pop() {
+            if let Some(old) = self.insert.replace(insert) {
+                old.release();
+                self.retire(Retired::Insert(old));
+            }
+        }
         while let Ok(command) = self.commands.pop() {
             let retired = match command {
                 Command::SetInput(slot, bridge) => match self.inputs.get_mut(slot) {
@@ -219,12 +255,16 @@ impl Engine {
                 Command::SetStream(bridge) => mem::replace(&mut self.stream, bridge).map(Retired::Output),
             };
             if let Some(retired) = retired {
-                // Dropping here would free memory on the IO thread; leaking is the lesser harm
-                // and the queue is sized so this does not happen.
-                if let Err(rtrb::PushError::Full(retired)) = self.retired.push(retired) {
-                    mem::forget(retired);
-                }
+                self.retire(retired);
             }
+        }
+    }
+
+    fn retire(&mut self, retired: Retired) {
+        // Dropping here would free memory on the IO thread; leaking is the lesser harm
+        // and the queue is sized so this does not happen.
+        if let Err(rtrb::PushError::Full(retired)) = self.retired.push(retired) {
+            mem::forget(retired);
         }
     }
 }

@@ -9,4 +9,9 @@ sends: { [key in string]?: MixMeters },
 /**
  * How far each playing sound is in its clip, 0.0 to 1.0.
  */
-sounds: { [key in string]?: number }, };
+sounds: { [key in string]?: number }, 
+/**
+ * The Mic level after noise suppression and before the faders. Only present while the
+ * suppression is active (ADR-0040).
+ */
+micProcessed?: [number, number], };

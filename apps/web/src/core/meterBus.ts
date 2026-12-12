@@ -4,18 +4,22 @@ type MeterKey =
   | { kind: "channel"; id: string }
   | { kind: "mix"; id: string }
   | { kind: "send"; id: string; mix: MixId }
+  | { kind: "processed"; id: string }
   | { kind: "sound"; id: string };
 export type LevelKey = Exclude<MeterKey, { kind: "sound" }>;
 type MeterListener = (left: number, right: number, dtMs: number) => void;
 
-// dBFS pair for a key; a channel or send the core has not reported reads as silence.
+// dBFS pair for a key; a channel or send the core has not reported reads as silence. The processed key is the
+// mic after noise suppression, whatever its id.
 export function pickMeter(m: Meters, key: LevelKey): [number, number] {
   const pair =
     key.kind === "channel"
       ? m.channels[key.id]
       : key.kind === "send"
         ? m.sends?.[key.id]?.[key.mix]
-        : m.mixes[key.id as MixId];
+        : key.kind === "processed"
+          ? m.micProcessed
+          : m.mixes[key.id as MixId];
   return pair ?? [SILENCE_DB, SILENCE_DB];
 }
 

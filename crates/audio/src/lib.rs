@@ -1,9 +1,11 @@
 pub mod bridge;
+pub mod denoiser;
 pub mod drift;
 pub mod engine;
 pub mod frames;
 pub mod gain;
 pub mod mixer;
+pub mod noise;
 pub mod params;
 pub mod shm;
 pub mod soundboard;
@@ -12,6 +14,8 @@ pub mod soundboard;
 #[global_allocator]
 static ALLOCATOR: assert_no_alloc::AllocDisabler = assert_no_alloc::AllocDisabler;
 
+#[cfg(test)]
+mod noise_tests;
 #[cfg(test)]
 mod shm_tests;
 #[cfg(test)]

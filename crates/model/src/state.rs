@@ -10,6 +10,7 @@ use crate::media::MediaPause;
 use crate::discord::Discord;
 use crate::now_playing::NowPlaying;
 use crate::sound::Sound;
+use crate::noise_suppression::NoiseSuppression;
 use crate::talk::{Privacy, Talk};
 use crate::video::{VideoRuntime, VideoState};
 
@@ -391,6 +392,9 @@ pub struct State {
     pub talk: Talk,
     #[serde(default)]
     pub privacy: Privacy,
+    /// Noise suppression on the mic: the stored settings and how the engine is doing (ADR-0040).
+    #[serde(default)]
+    pub noise_suppression: NoiseSuppression,
     pub sounds: Vec<Sound>,
     /// Ids of the sounds playing now. Runtime only: never stored.
     #[serde(default)]
@@ -472,6 +476,7 @@ impl State {
             video: VideoState::default(),
             talk: Talk::default(),
             privacy: Privacy::default(),
+            noise_suppression: NoiseSuppression::default(),
             sounds: Vec::new(),
             playing: Vec::new(),
             media_pause: MediaPause::default(),

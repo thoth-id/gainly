@@ -22,7 +22,7 @@ function refreshCapture(s: State): void {
   s.mic.active = mic?.capture.active ?? false;
 }
 
-function wobble(t: number, phase: number, depth: number): number {
+export function wobble(t: number, phase: number, depth: number): number {
   const v = 0.5 + 0.5 * Math.sin(t * 2.3 + phase) * Math.sin(t * 0.7 + phase * 2);
   return -depth * (1 - v) - 3;
 }

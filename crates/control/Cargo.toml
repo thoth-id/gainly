@@ -13,6 +13,7 @@ assert_no_alloc = { workspace = true, optional = true }
 api.workspace = true
 audio.workspace = true
 branding.workspace = true
+denoise.workspace = true
 model.workspace = true
 platform.workspace = true
 tokio.workspace = true

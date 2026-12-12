@@ -131,6 +131,16 @@ pub enum Command {
     SetPrivacy { enabled: bool },
     /// The scene Privacy switches to, or null for none.
     SetPrivacyScene { scene_id: Option<String> },
+    /// Turns noise suppression on the mic on or off and sets its strength, 0 to 1 (ADR-0040).
+    /// Fields left out keep their value.
+    SetNoiseSuppression {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        enabled: Option<bool>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        strength: Option<f32>,
+    },
     /// An empty emoji or category clears it.
     UpdateSound {
         sound: String,
@@ -227,6 +237,14 @@ fn channel_mut<'a>(state: &'a mut State, id: &str) -> Result<&'a mut Channel, Co
 
 fn sound_index(state: &State, id: &str) -> Result<usize, CommandError> {
     state.sounds.iter().position(|s| s.id == id).ok_or_else(|| CommandError::UnknownSound(id.to_string()))
+}
+
+fn checked_strength(strength: f32) -> Result<f32, CommandError> {
+    if strength.is_finite() && (0.0..=1.0).contains(&strength) {
+        Ok(strength)
+    } else {
+        Err(CommandError::OutOfRange("strength"))
+    }
 }
 
 fn checked_volume(volume: f32) -> Result<f32, CommandError> {
@@ -429,6 +447,16 @@ pub fn apply(state: &mut State, command: Command) -> Result<(), CommandError> {
             state.talk.push_to_talk.retain(|m| *m != mix);
             if enabled {
                 state.talk.push_to_talk.push(mix);
+            }
+            return Ok(());
+        }
+        Command::SetNoiseSuppression { enabled, strength } => {
+            let strength = strength.map(checked_strength).transpose()?;
+            if let Some(enabled) = enabled {
+                state.noise_suppression.enabled = enabled;
+            }
+            if let Some(strength) = strength {
+                state.noise_suppression.strength = strength;
             }
             return Ok(());
         }
