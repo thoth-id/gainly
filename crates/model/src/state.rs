@@ -318,11 +318,25 @@ pub struct MicStatus {
     /// Makeup gain after noise suppression, 0 to 20 dB, the same in every mix (ADR-0041). Stored.
     #[serde(default)]
     pub gain_db: f32,
+    /// Off treats the gain as 0 dB and keeps the value; the limiter stays on. Stored.
+    #[serde(default = "default_gain_enabled")]
+    pub gain_enabled: bool,
+}
+
+pub(crate) fn default_gain_enabled() -> bool {
+    true
+}
+
+impl MicStatus {
+    /// The gain the engine applies: 0 dB while the gain is switched off.
+    pub fn effective_gain_db(&self) -> f32 {
+        if self.gain_enabled { self.gain_db } else { 0.0 }
+    }
 }
 
 impl Default for MicStatus {
     fn default() -> MicStatus {
-        MicStatus { enabled: true, active: false, reasons: Vec::new(), gain_db: 0.0 }
+        MicStatus { enabled: true, active: false, reasons: Vec::new(), gain_db: 0.0, gain_enabled: true }
     }
 }
 

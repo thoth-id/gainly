@@ -132,6 +132,7 @@ export function Console(): ReactNode {
                 index={i}
                 count={state.channels.length}
                 controls={controlStyle}
+                layout={layout}
                 apps={byChannel.get(c.id) ?? []}
                 itemAttrs={reorder.itemAttrs(i)}
                 gripProps={reorder.gripProps(i)}

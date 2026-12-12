@@ -17,13 +17,16 @@ import {
   pathOf,
   peakText,
   relativeBox,
+  viewOf,
+  type ClosedApps,
   type FlowColumn,
   type FlowEdge,
   type FlowIcon,
   type FlowLine,
-  type FlowModel,
   type FlowNode,
   type FlowSend,
+  type FlowStage,
+  type FlowView,
   type Highlight,
   type NavKey,
 } from "./flowLogic.ts";
@@ -35,6 +38,7 @@ import { AppIcon } from "../../shared/ui/AppIcon.tsx";
 import { useNavigate } from "../../app/navigation.tsx";
 import { CaptureBadge } from "../../shared/ui/CaptureBadge.tsx";
 import { Meter } from "../../shared/ui/Meter.tsx";
+import { LimiterLamp } from "../noise/LimiterLamp.tsx";
 import { Badge, type Tone } from "../../shared/ui/Badge.tsx";
 import { Button } from "../../shared/ui/Button.tsx";
 import { cx } from "../../shared/ui/cx.ts";
@@ -51,6 +55,9 @@ const ICONS: Record<FlowIcon, IconName> = {
   system: "desktop_windows",
   alerts: "notifications",
   sound: "graphic_eq",
+  noise: "graphic_eq",
+  gain: "volume_up",
+  processing: "speed",
   inputs: "input",
   channels: "tune",
   levels: "graphic_eq",
@@ -101,6 +108,7 @@ interface CardContext {
   tabbableId: string;
   setActiveId: (id: string) => void;
   onArrow: (from: string, key: NavKey) => void;
+  toggleClosed: () => void;
   register: (id: string, el: HTMLElement | null) => void;
 }
 
@@ -145,6 +153,7 @@ function SendToggles({ channelId, title, sends, tabbable, onArrow }: { channelId
 }
 
 function Card({ node, cx: ctx }: { node: FlowNode; cx: CardContext }): ReactNode {
+  const { meters } = useCore();
   const hl = ctx.highlight;
   const selected = ctx.selectedId === node.id;
   const tabbable = ctx.tabbableId === node.id;
@@ -169,15 +178,59 @@ function Card({ node, cx: ctx }: { node: FlowNode; cx: CardContext }): ReactNode
           }
         }}
       >
-        <NodeIcon node={node} />
+        {node.stages.length === 0 && <NodeIcon node={node} />}
         <span className="flow-text">
           <span className="flow-title">{node.title}</span>
-          <span className="caption flow-sub">{node.meta}</span>
+          {node.meta !== "" && <span className="caption flow-sub">{node.meta}</span>}
+          {node.stages.length > 0 && (
+            <span className="flow-stages">
+              {node.stages.map((s, i) => (
+                <span key={s.key} className="flow-stage">
+                  <span className="flow-stage-no" aria-hidden="true">
+                    {i + 1}
+                  </span>
+                  <Icon name={ICONS[s.icon]} />
+                  <span className="flow-stage-name">
+                    {s.title} <span className="caption">{s.detail}</span>
+                  </span>
+                  {s.key === "gain" && <LimiterLamp bus={meters} />}
+                </span>
+              ))}
+            </span>
+          )}
         </span>
       </button>
       {node.sends && node.action?.type === "channel" && (
         <SendToggles channelId={node.action.channelId} title={node.title} sends={node.sends} tabbable={tabbable} onArrow={(key) => ctx.onArrow(node.id, key)} />
       )}
+    </div>
+  );
+}
+
+function ClosedSummary({ closed, cx: ctx }: { closed: ClosedApps; cx: CardContext }): ReactNode {
+  return (
+    <div ref={(el) => ctx.register(closed.id, el)} className="flow-item flow-closed is-quiet" onFocus={() => ctx.setActiveId(closed.id)}>
+      <button
+        type="button"
+        className="flow-node"
+        data-flow-node={closed.id}
+        aria-expanded={closed.expanded}
+        tabIndex={ctx.tabbableId === closed.id ? 0 : -1}
+        onClick={ctx.toggleClosed}
+        onKeyDown={(e: KeyboardEvent) => {
+          if (isNavKey(e.key)) {
+            e.preventDefault();
+            ctx.onArrow(closed.id, e.key);
+          }
+        }}
+      >
+        <span className="flow-icon" aria-hidden="true">
+          <Icon name="keyboard_arrow_down" size={ICON_MD} />
+        </span>
+        <span className="flow-text">
+          <span className="flow-title">{closed.label}</span>
+        </span>
+      </button>
     </div>
   );
 }
@@ -188,7 +241,7 @@ function sameMap(a: ReadonlyMap<string, string>, b: ReadonlyMap<string, string>)
   return true;
 }
 
-function Graph({ model, cx: ctx, cards, onClear }: { model: FlowModel; cx: CardContext; cards: Map<string, HTMLElement>; onClear: () => void }): ReactNode {
+function Graph({ view, cx: ctx, cards, onClear }: { view: FlowView; cx: CardContext; cards: Map<string, HTMLElement>; onClear: () => void }): ReactNode {
   const rootRef = useRef<HTMLDivElement>(null);
   const [paths, setPaths] = useState<ReadonlyMap<string, string>>(new Map());
   const headingId = useId();
@@ -198,11 +251,13 @@ function Graph({ model, cx: ctx, cards, onClear }: { model: FlowModel; cx: CardC
     if (!root) return;
     const origin = root.getBoundingClientRect();
     const boxes = new Map([...cards].map(([id, el]) => [id, relativeBox(el.getBoundingClientRect(), origin)]));
-    const next = edgePaths(model.edges, boxes);
+    const next = edgePaths(view.edges, boxes);
     setPaths((prev) => (sameMap(prev, next) ? prev : next));
-  }, [model.edges, cards]);
+  }, [view.edges, cards]);
 
-  useLayoutEffect(measure, [measure, model]);
+  const layoutKey = `${view.columns.map((c) => c.nodes.map((n) => n.id).join()).join("|")}|${view.closed?.nodes.length ?? "-"}`;
+
+  useLayoutEffect(measure, [measure, layoutKey]);
 
   useEffect(() => {
     const root = rootRef.current;
@@ -212,11 +267,11 @@ function Graph({ model, cx: ctx, cards, onClear }: { model: FlowModel; cx: CardC
     for (const el of cards.values()) observer.observe(el);
     void document.fonts?.ready.then(measure);
     return () => observer.disconnect();
-  }, [measure, cards, model]);
+  }, [measure, cards, layoutKey]);
 
-  const ordered = [...model.edges].sort((a, b) => Number(b.line !== "solid") - Number(a.line !== "solid"));
+  const ordered = [...view.edges].sort((a, b) => Number(b.line !== "solid") - Number(a.line !== "solid"));
   const hl = ctx.highlight;
-  const minWidth = model.columns.length * 160 + (model.columns.length - 1) * 40;
+  const minWidth = view.columns.length * 200 + (view.columns.length - 1) * 40;
   return (
     <div className="g-flow-scroll g-scroll">
       <div
@@ -240,29 +295,67 @@ function Graph({ model, cx: ctx, cards, onClear }: { model: FlowModel; cx: CardC
           })}
         </svg>
         <div className="g-flow-cols">
-          {model.columns.map((col) => (
-            <div key={col.id} role="group" aria-labelledby={`${headingId}-${col.id}`} className="g-flow-col">
-              <div className="g-flow-colhead">
-                <Icon name={ICONS[col.icon]} />
-                <span id={`${headingId}-${col.id}`}>{col.title}</span>
+          {view.columns.map((col, i) => {
+            if (col.slots) {
+              const channels = view.columns[i + 1];
+              return channels ? <ChannelRows key={col.id} processing={col} channels={channels} headingId={headingId} cx={ctx} /> : null;
+            }
+            if (view.columns[i - 1]?.slots) return null;
+            return (
+              <div key={col.id} role="group" aria-labelledby={`${headingId}-${col.id}`} className="g-flow-col">
+                <div className="g-flow-colhead">
+                  <Icon name={ICONS[col.icon]} />
+                  <span id={`${headingId}-${col.id}`}>{col.title}</span>
+                </div>
+                <div className={cx("g-flow-colbody", col.id === view.columns[0]?.id && "is-start")}>
+                  {col.nodes.map((n) => (
+                    <Card key={n.id} node={n} cx={ctx} />
+                  ))}
+                  {i === 0 && view.closed && <ClosedSummary closed={view.closed} cx={ctx} />}
+                  {i === 0 && view.closed?.nodes.map((n) => <Card key={n.id} node={n} cx={ctx} />)}
+                </div>
               </div>
-              <div className={cx("g-flow-colbody", col.id === model.columns[0]?.id && "is-start")}>
-                {col.nodes.map((n) => (
-                  <Card key={n.id} node={n} cx={ctx} />
-                ))}
-              </div>
-            </div>
-          ))}
+            );
+          })}
         </div>
       </div>
     </div>
   );
 }
 
-function Legend({ model }: { model: FlowModel }): ReactNode {
+// The processing and channels columns are one grid with a row per channel, so a card sits level with its channel.
+function ChannelRows({ processing, channels, headingId, cx: ctx }: { processing: FlowColumn; channels: FlowColumn; headingId: string; cx: CardContext }): ReactNode {
+  const slots = processing.slots ?? [];
+  const firstRow = 3;
+  return (
+    <div className="flow-pair" style={{ gridTemplateRows: `auto 1fr repeat(${channels.nodes.length}, auto) 1fr` }}>
+      {[
+        { col: processing, index: 1 },
+        { col: channels, index: 2 },
+      ].map(({ col, index }) => (
+        <div key={col.id} role="group" aria-labelledby={`${headingId}-${col.id}`} className="flow-pair-col">
+          <div className="g-flow-colhead" style={{ gridColumn: index, gridRow: 1 }}>
+            <Icon name={ICONS[col.icon]} />
+            <span id={`${headingId}-${col.id}`}>{col.title}</span>
+          </div>
+          {channels.nodes.map((channel, row) => {
+            const n = col === channels ? channel : (slots[row] ?? null);
+            return n ? (
+              <div key={n.id} className="flow-pair-cell" style={{ gridColumn: index, gridRow: firstRow + row }}>
+                <Card node={n} cx={ctx} />
+              </div>
+            ) : null;
+          })}
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function Legend({ view }: { view: FlowView }): ReactNode {
   return (
     <ul className="g-flow-legend" aria-label="Line styles">
-      {model.legend.map((item) => (
+      {view.legend.map((item) => (
         <li key={item.text} className="g-flow-legenditem">
           <svg width="28" height="8" viewBox="0 0 28 8" aria-hidden="true" focusable="false">
             <path d="M0,4H28" className={edgeClass(item.line)} />
@@ -270,6 +363,7 @@ function Legend({ model }: { model: FlowModel }): ReactNode {
           <span>{item.text}</span>
         </li>
       ))}
+      {view.hiddenEdges > 0 && <li className="flow-legend-hint">Select a card to see its unused routes</li>}
     </ul>
   );
 }
@@ -285,7 +379,7 @@ function PeakReadout({ source }: { source: LevelKey }): ReactNode {
     let r = 0;
     let held = { peak: 0, heldMs: 0 };
     let shown = "";
-    const key: LevelKey = mix !== undefined ? { kind: "send", id, mix } : kind === "mix" ? { kind: "mix", id } : { kind: "channel", id };
+    const key: LevelKey = mix !== undefined ? { kind: "send", id, mix } : kind === "mix" || kind === "denoised" || kind === "processed" ? { kind, id } : { kind: "channel", id };
     return meters.subscribe(key, (tl, tr, dt) => {
       l = smoothLevel(l, tl, dt);
       r = smoothLevel(r, tr, dt);
@@ -302,6 +396,11 @@ function PeakReadout({ source }: { source: LevelKey }): ReactNode {
       {peakText(0)}
     </span>
   );
+}
+
+function LimiterOnGain({ stage }: { stage: FlowStage }): ReactNode {
+  const { meters } = useCore();
+  return stage.key === "gain" ? <LimiterLamp bus={meters} /> : null;
 }
 
 function ChannelSends({ node, channelId }: { node: FlowNode; channelId: string }): ReactNode {
@@ -387,6 +486,25 @@ function Aside({ node, column, nodes, edges }: { node: FlowNode | null; column: 
           </div>
         )}
       </div>
+      {node.stages.length > 0 && (
+        <div className="flow-section">
+          <h3 className="flow-section-title">Steps, in order</h3>
+          <ol className="flow-steps">
+            {node.stages.map((s) => (
+              <li key={s.key} className="flow-step">
+                <Icon name={ICONS[s.icon]} />
+                <span>{s.title}</span>
+                {s.badges.map((b) => (
+                  <Badge key={b.text} tone={BADGE_TONE[b.tone]}>
+                    {b.text}
+                  </Badge>
+                ))}
+                <LimiterOnGain stage={s} />
+              </li>
+            ))}
+          </ol>
+        </div>
+      )}
       {level && (
         <div className="flow-section">
           <div className="caption flow-caption">Level{levelOwner && levelOwner.id !== node.id ? ` on ${levelOwner.title}` : ""}</div>
@@ -413,6 +531,7 @@ export function FlowView(): ReactNode {
   const [kind, setKind] = useState<FlowKind>("audio");
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [activeId, setActiveId] = useState<string | null>(null);
+  const [closedOpen, setClosedOpen] = useState(false);
   const cards = useRef(new Map<string, HTMLElement>()).current;
 
   const model = useMemo(() => (kind === "audio" ? buildAudioFlow(state) : buildVideoFlow(state)), [kind, state]);
@@ -426,9 +545,12 @@ export function FlowView(): ReactNode {
     [cards],
   );
 
-  const columnIds = model.columns.map((c) => c.nodes.map((n) => n.id));
-  const firstId = columnIds.flat()[0] ?? "";
-  const tabbableId = activeId !== null && nodes.has(activeId) ? activeId : firstId;
+  const view = useMemo(() => viewOf(model, selectedId, closedOpen), [model, selectedId, closedOpen]);
+
+  const columnIds = view.columns.map((c, i) => (i === 0 && view.closed ? [...c.nodes.map((n) => n.id), view.closed.id, ...view.closed.nodes.map((n) => n.id)] : c.nodes.map((n) => n.id)));
+  const visibleIds = columnIds.flat();
+  const firstId = visibleIds[0] ?? "";
+  const tabbableId = activeId !== null && visibleIds.includes(activeId) ? activeId : firstId;
   const selected = selectedId !== null ? (nodes.get(selectedId) ?? null) : null;
   const column = selected ? (model.columns.find((c) => c.nodes.some((n) => n.id === selected.id)) ?? null) : null;
   const highlight = selected ? pathOf(selected.id, model.edges) : null;
@@ -438,6 +560,11 @@ export function FlowView(): ReactNode {
     if (selectedId === null) return;
     setSelectedId(null);
     announce("Selection cleared");
+  };
+
+  const toggleClosed = (): void => {
+    if (view.closed?.expanded && selected?.closed) clear();
+    setClosedOpen(!view.closed?.expanded);
   };
 
   const select = (id: string): void => {
@@ -461,7 +588,7 @@ export function FlowView(): ReactNode {
     cards.get(next)?.querySelector<HTMLElement>("[data-flow-node]")?.focus();
   };
 
-  const ctx: CardContext = { nodes, edges: model.edges, selectedId, select, highlight, tabbableId, setActiveId, onArrow, register };
+  const ctx: CardContext = { nodes, edges: model.edges, selectedId, select, highlight, tabbableId, setActiveId, onArrow, toggleClosed, register };
 
   return (
     <div
@@ -482,6 +609,7 @@ export function FlowView(): ReactNode {
             setKind(value);
             setSelectedId(null);
             setActiveId(null);
+            setClosedOpen(false);
           }}
         />
         <Button icon="tune" disabled={target === null} onClick={() => target && goTo("audio", target)}>
@@ -490,8 +618,8 @@ export function FlowView(): ReactNode {
       </div>
       <div className="flow-layout">
         <section className="g-flow flow-graph" aria-label="Routing">
-          <Graph model={model} cx={ctx} cards={cards} onClear={clear} />
-          <Legend model={model} />
+          <Graph view={view} cx={ctx} cards={cards} onClear={clear} />
+          <Legend view={view} />
           {model.hiddenMixes.map((id) => (
             <p key={id} className="flow-note">
               {MIX_META[id].label} is hidden.

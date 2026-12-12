@@ -21,6 +21,11 @@ test("pickMeter reads the mic after noise suppression, silent while the core sen
   assert.deepEqual(pickMeter(meters, { kind: "processed", id: "mic" }), silent);
 });
 
+test("pickMeter reads the mic right after noise suppression, silent while the core sends none", () => {
+  assert.deepEqual(pickMeter({ ...meters, micDenoised: [-20, -22] }, { kind: "denoised", id: "mic" }), [-20, -22]);
+  assert.deepEqual(pickMeter(meters, { kind: "denoised", id: "mic" }), silent);
+});
+
 test("pickMeter reports silence for unknown channels and a core without sends", () => {
   assert.deepEqual(pickMeter(meters, { kind: "send", id: "ghost", mix: "chat" }), silent);
   assert.deepEqual(pickMeter({ channels: {}, mixes: meters.mixes }, { kind: "send", id: "mic", mix: "chat" }), silent);

@@ -13,7 +13,7 @@ const state: State = {
 	engine: { running: true, driverInstalled: true, sampleRate: 48000, xruns: 0, message: null },
 	devices: { inputs: [], outputs: [], own: [], info: {}, icons: {} },
 	selection: { micUid: null, personalOutputUid: null },
-	mic: { enabled: true, gainDb: 0, ...idle },
+	mic: { enabled: true, gainDb: 0, gainEnabled: true, ...idle },
 	overrides: [],
 	runningApps: [],
 	dialMix: "chat",

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { activeSends, audioTarget, buildAudioFlow, buildVideoFlow, curvePath, joinNames, describeNode, edgePaths, factsOf, inPort, linkedTo, navigate, nodeMap, outPort, pathOf, peakText, relativeBox, type FlowEdge } from "./flowLogic.ts";
+import { activeSends, audioTarget, buildAudioFlow, buildVideoFlow, CLOSED_ID, curvePath, joinNames, describeNode, edgePaths, factsOf, inPort, linkedTo, navigate, nodeMap, outPort, pathOf, peakText, relativeBox, viewOf, type FlowEdge } from "./flowLogic.ts";
 import { initialState } from "../../mock/testCore.ts";
 
 test("ports sit on the middle of the right and left edges", () => {
@@ -24,8 +24,8 @@ test("a curve keeps a minimum pull when the cards are close", () => {
 
 test("edge paths skip edges whose cards are not measured", () => {
   const edges: FlowEdge[] = [
-    { id: "a>b", from: "a", to: "b", line: "solid", animated: false, label: null },
-    { id: "a>c", from: "a", to: "c", line: "solid", animated: false, label: null },
+    { id: "a>b", from: "a", to: "b", line: "solid", active: true, animated: false, label: null },
+    { id: "a>c", from: "a", to: "c", line: "solid", active: true, animated: false, label: null },
   ];
   const boxes = new Map([
     ["a", { left: 0, top: 0, width: 10, height: 10 }],
@@ -37,7 +37,7 @@ test("edge paths skip edges whose cards are not measured", () => {
 });
 
 test("a path covers everything upstream and downstream", () => {
-  const e = (from: string, to: string): FlowEdge => ({ id: `${from}>${to}`, from, to, line: "solid", animated: false, label: null });
+  const e = (from: string, to: string): FlowEdge => ({ id: `${from}>${to}`, from, to, line: "solid", active: true, animated: false, label: null });
   const edges = [e("i1", "c1"), e("i2", "c2"), e("c1", "m1"), e("c1", "m2"), e("c2", "m2"), e("m1", "o1")];
   const hl = pathOf("c1", edges);
   assert.deepEqual([...hl.nodes].sort(), ["c1", "i1", "m1", "m2", "o1"]);
@@ -96,7 +96,7 @@ test("hidden mixes drop out of the flow and are listed", () => {
   call.hidden = true;
   const model = buildAudioFlow(state);
   assert.deepEqual(model.hiddenMixes, ["chat"]);
-  assert.equal(model.columns[2]?.nodes.length, 2);
+  assert.equal(model.columns.find((c) => c.id === "mixes")?.nodes.length, 2);
   assert.ok(model.edges.every((e) => !e.to.endsWith(":chat")));
 });
 
@@ -280,7 +280,7 @@ test("arrow keys prefer a connected card, Home and End reach the ends of a colum
 });
 
 test("linked cards are the direct neighbours", () => {
-  const e = (from: string, to: string): FlowEdge => ({ id: `${from}>${to}`, from, to, line: "solid", animated: false, label: null });
+  const e = (from: string, to: string): FlowEdge => ({ id: `${from}>${to}`, from, to, line: "solid", active: true, animated: false, label: null });
   assert.deepEqual([...linkedTo("c", [e("a", "c"), e("c", "d"), e("x", "y")])].sort(), ["a", "d"]);
 });
 
@@ -293,8 +293,157 @@ test("Open in Audio goes to the strip of a card or the channel it is routed thro
   assert.equal(audioTarget(nodeMap(buildVideoFlow(initialState())).values().next().value!), null);
 });
 
+test("the mic goes through one processing card, hidden while both steps are off", () => {
+  const state = initialState();
+  const ids = (model: ReturnType<typeof buildAudioFlow>): string[] => model.columns.map((c) => c.id);
+  const both = buildAudioFlow(state);
+  assert.deepEqual(ids(both), ["inputs", "processing", "channels", "mixes", "outputs"]);
+  assert.deepEqual(both.columns[1]?.nodes.map((n) => n.id), ["proc:mic"]);
+  assert.deepEqual(both.edges.filter((e) => e.to === "proc:mic" || e.from === "proc:mic").map((e) => e.id), ["in:mic>proc:mic", "proc:mic>ch:mic"]);
+  assert.ok(!both.edges.some((e) => e.id === "in:mic>ch:mic"));
+  const channelIds = both.columns[2]?.nodes.map((n) => n.id) ?? [];
+  const slots = both.columns[1]?.slots ?? [];
+  assert.equal(slots.length, channelIds.length);
+  assert.deepEqual(slots.map((n) => n?.id ?? null), channelIds.map((id) => (id === "ch:mic" ? "proc:mic" : null)));
+  assert.ok(slots.some((n) => n !== null));
+  assert.deepEqual(nodeMap(both).get("proc:mic")?.stages.map((s) => s.key), ["noise", "gain"]);
+
+  state.noiseSuppression.enabled = false;
+  assert.deepEqual(nodeMap(buildAudioFlow(state)).get("proc:mic")?.stages.map((s) => s.key), ["gain"]);
+
+  state.noiseSuppression.enabled = true;
+  state.mic.gainEnabled = false;
+  assert.deepEqual(nodeMap(buildAudioFlow(state)).get("proc:mic")?.stages.map((s) => s.key), ["noise"]);
+
+  state.noiseSuppression.enabled = false;
+  const none = buildAudioFlow(state);
+  assert.deepEqual(ids(none), ["inputs", "channels", "mixes", "outputs"]);
+  assert.ok(none.edges.some((e) => e.id === "in:mic>ch:mic"));
+  assert.ok(none.columns.every((c) => !c.slots));
+  state.mic.gainEnabled = true;
+  state.mic.gainDb = 0;
+  assert.ok(!buildAudioFlow(state).columns.some((c) => c.id === "processing"));
+});
+
+test("the processing card lists its steps in order with their status and reads the final mic level", () => {
+  const state = initialState();
+  state.noiseSuppression.state = "loading";
+  state.mic.gainDb = 6;
+  const card = nodeMap(buildAudioFlow(state)).get("proc:mic")!;
+  assert.deepEqual(card.level, { kind: "processed", id: "mic" });
+  assert.deepEqual(card.stages.map((s) => [s.title, s.detail, s.badges]), [
+    ["Noise suppression", "25%", [{ text: "Loading", tone: "plain" }]],
+    ["Gain", "+6.0 dB", [{ text: "+6.0 dB", tone: "ok" }]],
+  ]);
+  state.noiseSuppression.state = "active";
+  assert.deepEqual(nodeMap(buildAudioFlow(state)).get("proc:mic")?.stages[0]?.badges, [{ text: "+41 ms", tone: "ok" }]);
+  state.noiseSuppression.state = "failed";
+  assert.deepEqual(nodeMap(buildAudioFlow(state)).get("proc:mic")?.stages[0]?.badges, [{ text: "Failed", tone: "bad" }]);
+});
+
+test("the processing card opens the Mic strip in Audio and sits on the path from the microphone to the Mic channel", () => {
+  const model = buildAudioFlow(initialState());
+  const nodes = nodeMap(model);
+  assert.deepEqual(audioTarget(nodes.get("proc:mic")!), { channelId: "mic" });
+  const hl = pathOf("proc:mic", model.edges);
+  assert.ok(hl.nodes.has("in:mic") && hl.nodes.has("ch:mic"));
+  assert.equal(describeNode(nodes.get("proc:mic")!, nodes, model.edges), "Mic processing chain, Noise suppression 25%, +41 ms, then Gain +6.0 dB: from Elgato Wave:3; to Mic");
+});
+
 test("the peak readout is in dB on the meter scale", () => {
   assert.equal(peakText(1), "0.0 dB peak");
   assert.equal(peakText(0.5), "-30.0 dB peak");
   assert.equal(peakText(0), "Silent");
+});
+
+test("an edge is active when it carries sound: a send that is on, a running app, even one that follows System", () => {
+  const state = initialState();
+  const music = state.channels.find((c) => c.id === "app-2");
+  assert.ok(music);
+  music.sends.stream.volume = 0;
+  music.sends.chat.muted = true;
+  const model = buildAudioFlow(state);
+  const edge = (id: string): FlowEdge | undefined => model.edges.find((e) => e.id === id);
+  assert.equal(edge("ch:app-2>mix:stream")?.active, false);
+  assert.equal(edge("ch:app-2>mix:chat")?.active, false);
+  assert.equal(edge("ch:app-2>mix:personal")?.active, true);
+  assert.equal(edge("app:com.apple.Notes>ch:system")?.line, "dotted");
+  assert.equal(edge("app:com.apple.Notes>ch:system")?.active, true);
+  const chrome = model.edges.find((e) => e.from.startsWith("app:") && e.label?.includes("not running"));
+  assert.ok(chrome);
+  assert.equal(chrome.active, false);
+  assert.ok(model.edges.every((e) => e.line !== "solid" || e.active));
+});
+
+test("only active edges are drawn until a card is selected", () => {
+  const model = buildAudioFlow(initialState());
+  const view = viewOf(model, null, false);
+  assert.ok(view.edges.length < model.edges.length);
+  assert.ok(view.edges.every((e) => e.active));
+  assert.equal(view.hiddenEdges, model.edges.length - view.edges.length);
+  assert.ok(view.hiddenEdges > 0);
+  assert.deepEqual(view.legend.map((l) => l.line), ["solid", "dotted"]);
+});
+
+test("selecting a card reveals its inactive edges and clearing hides them again", () => {
+  const model = buildAudioFlow(initialState());
+  const inactive = model.edges.filter((e) => e.from === "ch:app-1" && !e.active);
+  assert.ok(inactive.length > 0);
+  const hidden = viewOf(model, null, false).edges.map((e) => e.id);
+  for (const e of inactive) assert.ok(!hidden.includes(e.id));
+  const selected = viewOf(model, "ch:app-1", false);
+  for (const e of inactive) assert.ok(selected.edges.some((x) => x.id === e.id));
+  assert.ok(selected.legend.some((l) => l.line === "dashed"));
+  assert.deepEqual(viewOf(model, null, false).edges.map((e) => e.id), hidden);
+});
+
+test("closed apps fold into one summary at the end of Sources, and expand in place", () => {
+  const state = initialState();
+  const model = buildAudioFlow(state);
+  const closedIds = model.columns.flatMap((c) => c.nodes).filter((n) => n.closed).map((n) => n.id);
+  assert.ok(closedIds.length > 0);
+  const folded = viewOf(model, null, false);
+  assert.equal(folded.closed?.id, CLOSED_ID);
+  assert.equal(folded.closed?.label, `${closedIds.length} app${closedIds.length === 1 ? "" : "s"} closed`);
+  assert.equal(folded.closed?.expanded, false);
+  assert.deepEqual(folded.closed?.nodes, []);
+  assert.ok(folded.columns[0]?.nodes.every((n) => !n.closed));
+  const open = viewOf(model, null, true);
+  assert.equal(open.closed?.expanded, true);
+  assert.deepEqual(open.closed?.nodes.map((n) => n.id), closedIds);
+});
+
+test("the closed summary counts in the singular and hides when no app is closed", () => {
+  const state = initialState();
+  const closed = buildAudioFlow(state).columns[0]?.nodes.filter((n) => n.closed) ?? [];
+  state.overrides = state.overrides.filter((o) => state.runningApps.some((a) => a.bundleId === o.bundleId) || o.bundleId === closed[0]?.id.replace("app:", ""));
+  assert.equal(viewOf(buildAudioFlow(state), null, false).closed?.label, "1 app closed");
+  state.overrides = state.overrides.filter((o) => state.runningApps.some((a) => a.bundleId === o.bundleId));
+  assert.equal(viewOf(buildAudioFlow(state), null, false).closed, null);
+});
+
+test("selecting a closed app lists the closed apps and shows its dotted edge", () => {
+  const model = buildAudioFlow(initialState());
+  const app = model.columns[0]?.nodes.find((n) => n.closed);
+  assert.ok(app);
+  const folded = viewOf(model, null, false);
+  assert.ok(!folded.edges.some((e) => e.from === app.id));
+  const view = viewOf(model, app.id, false);
+  assert.equal(view.closed?.expanded, true);
+  const edge = view.edges.find((e) => e.from === app.id);
+  assert.equal(edge?.active, false);
+  assert.equal(edge?.line, "dotted");
+});
+
+test("edges to cards that are not on screen are not drawn", () => {
+  const model = buildAudioFlow(initialState());
+  const app = model.columns[0]?.nodes.find((n) => n.closed);
+  assert.ok(app);
+  const view = viewOf(model, "ch:app-1", false);
+  assert.ok(view.edges.every((e) => e.from !== app.id));
+});
+
+test("the video flow marks hidden layers and a closed output as inactive", () => {
+  const model = buildVideoFlow(initialState());
+  assert.ok(model.edges.every((e) => e.active === (e.line === "solid")));
 });

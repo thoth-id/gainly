@@ -70,6 +70,7 @@ interface State {
     active: boolean;            // the real mic is open now. Runtime only
     reasons: ("chat" | "stream" | "personal")[];  // what wants it now: empty while idle, and while held open after the last need ended. Runtime only
     gainDb: number;             // makeup gain after noise suppression, 0 to 20 dB; see Mic gain below. Stored (state version 9), default 0
+    gainEnabled: boolean;       // false treats the gain as 0 dB and keeps gainDb; the limiter stays on. Stored (state version 10), default true
   };
   channels: Channel[];          // order = display order
   mixes: Mix[];                 // always personal, chat, stream in that order
@@ -246,12 +247,13 @@ interface Meters {
   mixes: Record<MixId, [number, number]>;      // after the mix fader and mute
   sends: Record<string, Record<MixId, [number, number]>>;  // per channel and mix, after the send fader
   sounds: Record<string, number>;              // playing sounds only: how far into the clip, 0.0 to 1.0
-  micProcessed?: [number, number];             // Mic peak L, R in dBFS after noise suppression, gain and limiter, before the faders; only present while noiseSuppression.state is "active" or mic.gainDb is above 0
+  micDenoised?: [number, number];              // Mic peak L, R in dBFS right after noise suppression, before the gain; only present while noiseSuppression.state is "active"
+  micProcessed?: [number, number];             // Mic peak L, R in dBFS after noise suppression, gain and limiter, before the faders; only present while noiseSuppression.state is "active" or the effective gain (gainEnabled ? gainDb : 0) is above 0
   micLimiterReductionDb?: number;              // strongest gain reduction of the mic limiter in the window, in dB (0 when it did not act); present with micProcessed
 }
 ```
 
-A send level is the channel's input peak times the send's own gain: the send volume through the fader taper (0.5 is -30 dB) and 0 while the send is muted, so it is -120. For the Mic that gain is the effective one (see Talk and Privacy): a push-to-talk mix, Privacy or a talk's `close` shows -120 even when the send is not muted. The mix fader is not part of it. A channel without an engine slot has no entry in `sends`; clients treat it as -120. `micProcessed` is the same peak window as `channels.mic`, taken after the noise suppression insert, the mic gain and the limiter (see Noise suppression and Mic gain); it is absent unless suppression is active or the gain is above 0 dB. Clients that ignore `sends`, `sounds`, `micProcessed` or `micLimiterReductionDb` keep working.
+A send level is the channel's input peak times the send's own gain: the send volume through the fader taper (0.5 is -30 dB) and 0 while the send is muted, so it is -120. For the Mic that gain is the effective one (see Talk and Privacy): a push-to-talk mix, Privacy or a talk's `close` shows -120 even when the send is not muted. The mix fader is not part of it. A channel without an engine slot has no entry in `sends`; clients treat it as -120. `micProcessed` is the same peak window as `channels.mic`, taken after the noise suppression insert, the mic gain and the limiter (see Noise suppression and Mic gain); it is absent unless suppression is active or the gain is above 0 dB. Clients that ignore `sends`, `sounds`, `micDenoised`, `micProcessed` or `micLimiterReductionDb` keep working.
 
 ## Commands
 
@@ -286,7 +288,7 @@ type Command =
   | { type: "setPrivacy"; enabled: boolean }
   | { type: "setPrivacyScene"; sceneId: string | null }              // errors for an unknown scene
   | { type: "setNoiseSuppression"; enabled?: boolean; strength?: number } // see Noise suppression below
-  | { type: "setMicGain"; db: number }                  // see Mic gain below; errors outside 0 to 20
+  | { type: "setMicGain"; db?: number; enabled?: boolean }  // see Mic gain below; db errors outside 0 to 20
   | { type: "pauseMedia" }                                           // see Pause media below
   | { type: "resumeMedia" }
   | { type: "watchNowPlaying"; enabled: boolean }                    // see Now Playing below
@@ -331,7 +333,7 @@ interface Privacy {
 
 ## Noise suppression
 
-The core cleans the mic once, before any mix gets it (ADR-0040): keyboard, desk knocks, fans and background voices are turned down, and the sends, the stream and the call all hear the cleaned signal. The channel meter (`meters.channels.mic`) and the "you're muted" check keep reading the raw mic; `meters.micProcessed` is the cleaned level, before the send faders.
+The core cleans the mic once, before any mix gets it (ADR-0040): keyboard, desk knocks, fans and background voices are turned down, and the sends, the stream and the call all hear the cleaned signal. The channel meter (`meters.channels.mic`) and the "you're muted" check keep reading the raw mic; `meters.micDenoised` is the cleaned level right after the suppressor and `meters.micProcessed` the final level after the gain and limiter, both before the send faders.
 
 ```ts
 interface NoiseSuppression {
@@ -352,10 +354,11 @@ interface NoiseSuppression {
 
 A makeup gain for a quiet mic, with a limiter that is always on (ADR-0041). Both sit on the Mic right after noise suppression (or right after the raw mic while it is off), so every mix gets the same signal. The faders stay 0 to 100 %.
 
-- `setMicGain { db }` sets `mic.gainDb`. `db` must be a finite number from 0 to 20, otherwise the command fails with an out-of-range error and changes nothing. The engine moves to the new gain smoothly, so there is no click. A file older than version 9 loads with 0 dB; a stored value outside the range is clamped.
+- `setMicGain { db?, enabled? }` sets `mic.gainDb` and `mic.gainEnabled`; fields left out keep their value, so `{ db }` alone still works as before. `db` must be a finite number from 0 to 20, otherwise the command fails with an out-of-range error and changes nothing (the switch too). The engine moves to the new gain smoothly, so there is no click. A file older than version 9 loads with 0 dB, one older than version 10 with the gain on; a stored value outside the range is clamped.
+- With `gainEnabled` false the engine applies 0 dB and `gainDb` is kept for when it is switched on again. The limiter stays on.
 - The limiter is a stereo-linked peak limiter with a ceiling of -1 dBFS, about 1 ms of lookahead and a release of about 100 ms. Nothing leaves the Mic above -1 dBFS, at any gain. It also acts at 0 dB, on a mic hotter than the ceiling.
 - The lookahead delays the mic by 1 ms in every mix, with or without suppression.
-- `meters.channels.mic` and the "you're muted" check keep reading the raw mic. `meters.micProcessed` is the final signal (suppressor, gain, limiter) and `meters.micLimiterReductionDb` says how far the limiter pulled the level down in that window, so a client can show when it acts. Both are published only while suppression is active or `mic.gainDb` is above 0; a hot mic that the limiter catches at 0 dB shows only on the raw meter.
+- `meters.channels.mic` and the "you're muted" check keep reading the raw mic. `meters.micProcessed` is the final signal (suppressor, gain, limiter) and `meters.micLimiterReductionDb` says how far the limiter pulled the level down in that window, so a client can show when it acts. `meters.micDenoised` is the level between the two, so a client can show each stage's own meter. `micDenoised` is published while suppression is active; `micProcessed` and `micLimiterReductionDb` while suppression is active or the effective gain is above 0; a hot mic that the limiter catches at 0 dB shows only on the raw meter.
 
 ## Pause media
 

@@ -11,8 +11,13 @@ sends: { [key in string]?: MixMeters },
  */
 sounds: { [key in string]?: number }, 
 /**
+ * The Mic level right after noise suppression, before the gain. Only present while the
+ * suppression is active (ADR-0040).
+ */
+micDenoised?: [number, number], 
+/**
  * The Mic level after noise suppression, gain and limiter, before the faders. Only present
- * while the suppression is active or the mic gain is above 0 dB (ADR-0040, ADR-0041).
+ * while the suppression is active or the effective mic gain is above 0 dB (ADR-0040, ADR-0041).
  */
 micProcessed?: [number, number], 
 /**

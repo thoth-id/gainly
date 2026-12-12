@@ -88,3 +88,65 @@ fn a_stored_gain_out_of_range_is_clamped() {
     assert_eq!(store.load().state.mic.gain_db, 0.0);
     let _ = fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn the_gain_starts_on() {
+    assert!(State::new().mic.gain_enabled);
+}
+
+#[test]
+fn set_mic_gain_switches_the_gain_and_keeps_the_value() {
+    let mut state = State::new();
+    run(&mut state, json!({"type": "setMicGain", "db": 9.0})).unwrap();
+    run(&mut state, json!({"type": "setMicGain", "enabled": false})).unwrap();
+    assert_eq!((state.mic.gain_db, state.mic.gain_enabled), (9.0, false));
+    assert_eq!(state.mic.effective_gain_db(), 0.0);
+    run(&mut state, json!({"type": "setMicGain", "db": 4.0})).unwrap();
+    assert!(!state.mic.gain_enabled, "a value alone keeps the switch");
+    run(&mut state, json!({"type": "setMicGain", "db": 5.0, "enabled": true})).unwrap();
+    assert_eq!((state.mic.gain_db, state.mic.gain_enabled), (5.0, true));
+    assert_eq!(state.mic.effective_gain_db(), 5.0);
+}
+
+#[test]
+fn a_bad_gain_leaves_the_switch_alone_too() {
+    let mut state = State::new();
+    assert_eq!(run(&mut state, json!({"type": "setMicGain", "db": 30.0, "enabled": false})), Err(CommandError::OutOfRange("db")));
+    assert!(state.mic.gain_enabled);
+}
+
+#[test]
+fn the_gain_switch_is_stored() {
+    let dir = temp_dir("switch");
+    let store = StateStore::new(&dir);
+    let mut state = State::new();
+    run(&mut state, json!({"type": "setMicGain", "db": 7.0, "enabled": false})).unwrap();
+    store.save(&StateStore::snapshot(&state).unwrap()).unwrap();
+    let loaded = store.load().state;
+    assert_eq!((loaded.mic.gain_db, loaded.mic.gain_enabled), (7.0, false));
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_version_9_file_gets_the_gain_on_and_is_backed_up_on_the_next_save() {
+    let dir = temp_dir("v9");
+    let store = StateStore::new(&dir);
+    let mut json: Value = serde_json::from_str(&StateStore::snapshot(&State::new()).unwrap()).unwrap();
+    let object = json.as_object_mut().unwrap();
+    object.remove("micGainEnabled");
+    object["micGainDb"] = json!(6.0);
+    object["version"] = json!(9);
+    fs::create_dir_all(&dir).unwrap();
+    fs::write(dir.join("state.json"), json.to_string()).unwrap();
+
+    let loaded = store.load();
+    assert_eq!(loaded.source, LoadSource::Primary);
+    assert_eq!((loaded.state.mic.gain_db, loaded.state.mic.gain_enabled), (6.0, true));
+
+    store.save(&StateStore::snapshot(&loaded.state).unwrap()).unwrap();
+    let backup: Value = serde_json::from_str(&fs::read_to_string(dir.join("state.json.bak")).unwrap()).unwrap();
+    assert_eq!(backup["version"], 9);
+    let now: Value = serde_json::from_str(&fs::read_to_string(dir.join("state.json")).unwrap()).unwrap();
+    assert_eq!(now["version"], STATE_VERSION);
+    let _ = fs::remove_dir_all(&dir);
+}

@@ -106,6 +106,26 @@
   color: var(--ink-muted);
 }
 
+.flow-closed {
+  border-style: dashed;
+}
+
+.flow-closed .flow-node {
+  min-height: 2.25rem;
+}
+
+.flow-closed .flow-icon svg {
+  transition: transform var(--g-fast) var(--g-ease);
+}
+
+.flow-closed .flow-node[aria-expanded="true"] .flow-icon svg {
+  transform: rotate(180deg);
+}
+
+.flow-legend-hint {
+  margin-left: auto;
+}
+
 /* The toggles line up under the card's text. */
 .flow-sends {
   display: flex;
@@ -186,7 +206,77 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .flow-item {
+  .flow-item,
+  .flow-closed .flow-icon svg {
     transition: none;
   }
+}
+
+.flow-stages {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin-top: var(--space-1);
+}
+
+.flow-stage {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+}
+
+.flow-stage .icon {
+  flex: none;
+  align-self: center;
+}
+
+.flow-stage-no {
+  color: var(--ink-subtle);
+  font: 400 var(--text-xs)/1.35 var(--font-mono);
+}
+
+.flow-stage-name {
+  min-width: 0;
+  font-size: var(--text-sm);
+  line-height: 1.35;
+}
+
+.flow-steps {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.flow-step {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.flow-pair {
+  display: grid;
+  flex: 2 1 40px;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  column-gap: 40px;
+  row-gap: var(--space-2);
+  min-width: 0;
+  max-width: 520px;
+}
+
+.flow-pair-col {
+  display: contents;
+}
+
+.flow-pair-cell {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+}
+
+.flow-pair-cell > * {
+  flex: 1;
 }

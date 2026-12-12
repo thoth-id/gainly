@@ -20,4 +20,8 @@ reasons: Array<CaptureReason>,
 /**
  * Makeup gain after noise suppression, 0 to 20 dB, the same in every mix (ADR-0041). Stored.
  */
-gainDb: number, };
+gainDb: number, 
+/**
+ * Off treats the gain as 0 dB and keeps the value; the limiter stays on. Stored.
+ */
+gainEnabled: boolean, };

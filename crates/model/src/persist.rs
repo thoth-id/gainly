@@ -11,7 +11,7 @@ use crate::devices::{MAX_REMEMBERED, remembered_stub};
 use crate::hardware::HardwareVolume;
 use crate::noise_suppression::DEFAULT_NOISE_STRENGTH;
 use crate::sound::{MAX_SOUND_MS, MAX_SOUNDS, Sound, checked_category, checked_emoji, sound_file_is_valid};
-use crate::state::{ALERTS_CHANNEL_ID, AppOverride, CaptureStatus, Channel, ChannelKind, Device, Devices, Listen, MixId, SOUNDBOARD_CHANNEL_ID, Selection, State};
+use crate::state::{ALERTS_CHANNEL_ID, AppOverride, CaptureStatus, Channel, ChannelKind, Device, Devices, Listen, MixId, SOUNDBOARD_CHANNEL_ID, Selection, State, default_gain_enabled};
 use crate::video::{
     BUILTIN_BRB_IMAGE_ID, ImageInfo, Layer, Scene, Source, SourceKind, VideoState, builtin_brb_image, crop_is_valid,
     image_dimensions_are_valid, new_source, normalized_color, opacity_is_valid, rect_is_valid,
@@ -27,7 +27,8 @@ use crate::video::{
 /// mix and the Be right back scene as the privacy scene, when it exists.
 /// 8 added noise suppression on the mic; older files load with it off at the default strength.
 /// 9 added the mic gain; older files load with 0 dB.
-pub const STATE_VERSION: u32 = 9;
+/// 10 added the mic gain switch; older files load with it on.
+pub const STATE_VERSION: u32 = 10;
 const OLDEST_READABLE_VERSION: u32 = 1;
 
 const STATE_FILE: &str = "state.json";
@@ -234,6 +235,9 @@ struct StoredState {
     /// Missing in files older than version 9.
     #[serde(default)]
     mic_gain_db: f32,
+    /// Missing in files older than version 10.
+    #[serde(default = "default_gain_enabled")]
+    mic_gain_enabled: bool,
 }
 
 impl StoredState {
@@ -257,6 +261,7 @@ impl StoredState {
             noise_suppression_enabled: state.noise_suppression.enabled,
             noise_suppression_strength: state.noise_suppression.strength,
             mic_gain_db: state.mic.gain_db,
+            mic_gain_enabled: state.mic.gain_enabled,
         }
     }
 
@@ -346,6 +351,7 @@ impl StoredState {
         state.noise_suppression.enabled = self.noise_suppression_enabled;
         state.noise_suppression.strength = if self.noise_suppression_strength.is_finite() { unit(self.noise_suppression_strength) } else { DEFAULT_NOISE_STRENGTH };
         state.mic.gain_db = if self.mic_gain_db.is_finite() { self.mic_gain_db.clamp(0.0, MAX_MIC_GAIN_DB) } else { 0.0 };
+        state.mic.gain_enabled = self.mic_gain_enabled;
         Ok(state)
     }
 }

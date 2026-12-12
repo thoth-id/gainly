@@ -10,6 +10,7 @@ interface KnobProps {
   disabled: boolean;
   onChange: (value: number) => void;
   showValue?: boolean;
+  valueText?: (value: number) => string;
 }
 
 const CENTER = 24;
@@ -22,7 +23,7 @@ const TRACK = arcPath(CENTER, CENTER, RADIUS, START_DEG, -START_DEG);
 // A Grid knob: a square body, an arc that fills with the level and an indicator line. A div with role=slider
 // (not a range input) because a native range cannot be drawn as a dial. Drag up or down, arrows, Page Up/Down, Home/End; the wheel
 // works only while the knob has focus, so scrolling the page over it never changes a level.
-export function Knob({ label, value, muted, disabled, onChange, showValue = false }: KnobProps): ReactNode {
+export function Knob({ label, value, muted, disabled, onChange, showValue = false, valueText }: KnobProps): ReactNode {
   const { shown, change, settle } = useLiveValue(value, onChange);
   const ref = useRef<HTMLDivElement>(null);
   const drag = useRef<{ y: number; value: number } | null>(null);
@@ -74,7 +75,7 @@ export function Knob({ label, value, muted, disabled, onChange, showValue = fals
         aria-valuemin={0}
         aria-valuemax={1}
         aria-valuenow={shown}
-        aria-valuetext={volumeText(shown, muted)}
+        aria-valuetext={valueText ? valueText(shown) : volumeText(shown, muted)}
         aria-disabled={disabled}
         onPointerDown={onPointerDown}
         onPointerMove={onPointerMove}

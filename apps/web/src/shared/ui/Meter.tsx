@@ -41,7 +41,7 @@ export function Meter({ bus, source, className, title, orientation = "horizontal
       left: { lit: 0, peakCell: -1, hold: { peak: 0, heldMs: 0 } },
       right: { lit: 0, peakCell: -1, hold: { peak: 0, heldMs: 0 } },
     };
-    const key: LevelKey = mix !== undefined ? { kind: "send", id, mix } : kind === "mix" || kind === "processed" ? { kind, id } : { kind: "channel", id };
+    const key: LevelKey = mix !== undefined ? { kind: "send", id, mix } : kind === "mix" || kind === "denoised" || kind === "processed" ? { kind, id } : { kind: "channel", id };
     const draw = (el: HTMLDivElement | null, level: number, side: ChannelDraw, dt: number): void => {
       if (!el) return;
       const cells = el.children;

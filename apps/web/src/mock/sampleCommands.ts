@@ -45,7 +45,7 @@ export const SAMPLE_COMMANDS: Record<Command["type"], Command> = {
   setPrivacy: { type: "setPrivacy", enabled: true },
   setPrivacyScene: { type: "setPrivacyScene", sceneId: null },
   setNoiseSuppression: { type: "setNoiseSuppression", enabled: true },
-  setMicGain: { type: "setMicGain", db: 6 },
+  setMicGain: { type: "setMicGain", db: 6, enabled: true },
   updateSound: { type: "updateSound", sound: "snd-horn", name: "Horn" },
   removeSound: { type: "removeSound", sound: "snd-horn" },
   moveSound: { type: "moveSound", sound: "snd-horn", index: 0 },

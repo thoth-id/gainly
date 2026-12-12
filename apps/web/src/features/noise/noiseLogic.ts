@@ -24,6 +24,10 @@ export function noiseAnnouncement(enabled: boolean): string {
   return enabled ? "Noise suppression on" : "Noise suppression off";
 }
 
+export function noiseStrengthTitle(enabled: boolean): string {
+  return enabled ? "How much noise is removed from the mic, in every mix" : "Turn noise suppression on to change how much noise is removed";
+}
+
 export function noiseStrengthText(strength: number): string {
   return `${volumePercent(strength)}%`;
 }

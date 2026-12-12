@@ -1,9 +1,12 @@
 import { volumePercent, type Appearance, type Channel, type Mix, type MixId, type SourceKindId, type State, type GlyphId } from "@app/client";
 import type { AudioTarget } from "../audio/target.ts";
 import type { LevelKey } from "../../core/meterBus.ts";
+import type { Tone } from "../../shared/ui/Badge.tsx";
 import { MIX_META, CHANNEL_ICON, destinationText } from "../../shared/mixMeta.ts";
 import { appHome, buildApps } from "../audio/routing.ts";
 import { formatDb, plural } from "../../shared/format.ts";
+import { effectiveGainDb, micGainText } from "../noise/micGainLogic.ts";
+import { noiseStatus } from "../noise/noiseLogic.ts";
 
 export type FlowLine = "solid" | "dashed" | "dotted";
 export type BadgeTone = "ok" | "bad" | "live" | "plain";
@@ -14,6 +17,9 @@ export type FlowIcon =
   | "system"
   | "alerts"
   | "sound"
+  | "noise"
+  | "gain"
+  | "processing"
   | "inputs"
   | "channels"
   | "levels"
@@ -53,12 +59,22 @@ export interface FlowSend {
   muted: boolean;
 }
 
+/** One step listed inside a card, in signal order. */
+export interface FlowStage {
+  key: "noise" | "gain";
+  icon: FlowIcon;
+  title: string;
+  detail: string;
+  badges: FlowBadge[];
+}
+
 export interface FlowNode {
   id: string;
   kind: string;
   title: string;
   meta: string;
   sends: FlowSend[] | null;
+  stages: FlowStage[];
   state: string | null;
   badges: FlowBadge[];
   tile: { appearance: Appearance; fallback: GlyphId } | null;
@@ -66,6 +82,8 @@ export interface FlowNode {
   appIcon: { bundleId: string; version: string | null; dim: boolean } | null;
   icon: FlowIcon;
   muted: boolean;
+  /** An app that is not running; the Sources column folds these into one summary item. */
+  closed: boolean;
   level: LevelKey | null;
   action: FlowAction | null;
 }
@@ -75,6 +93,8 @@ export interface FlowEdge {
   from: string;
   to: string;
   line: FlowLine;
+  /** Carries sound, or could right now. Edges that are not active are drawn only on the path of the selected card. */
+  active: boolean;
   /** Signal is moving along it now: a soft dash runs on the line. Only for solid edges. */
   animated: boolean;
   label: string | null;
@@ -86,6 +106,8 @@ export interface FlowColumn {
   noun: string;
   icon: FlowIcon;
   nodes: FlowNode[];
+  /** Only on the processing column: one entry per channel, in the Channels column order, null where the channel has no processing. */
+  slots?: (FlowNode | null)[];
 }
 
 interface LegendItem {
@@ -103,22 +125,25 @@ export interface FlowModel {
 const node = (n: Partial<FlowNode> & Pick<FlowNode, "id" | "kind" | "title" | "icon">): FlowNode => ({
   meta: "",
   sends: null,
+  stages: [],
   state: null,
   badges: [],
   tile: null,
   emoji: null,
   appIcon: null,
   muted: false,
+  closed: false,
   level: null,
   action: null,
   ...n,
 });
 
-const edgeOf = (from: string, to: string, line: FlowLine = "solid", label: string | null = null, animated = false): FlowEdge => ({
+const edgeOf = (from: string, to: string, line: FlowLine = "solid", label: string | null = null, animated = false, active = true): FlowEdge => ({
   id: `${from}>${to}`,
   from,
   to,
   line,
+  active,
   animated: animated && line === "solid",
   label,
 });
@@ -148,7 +173,7 @@ function soundInputs(state: State, soundboard: Channel): { nodes: FlowNode[]; ed
   const level: LevelKey = { kind: "channel", id: soundboard.id };
   if (sounds.length === 0) {
     const empty = node({ id: "in:sounds", kind: "input", title: "No sounds", meta: "Add clips in the Soundboard", icon: "sound", level });
-    return { nodes: [empty], edges: [edgeOf(empty.id, target, "dashed", "empty")] };
+    return { nodes: [empty], edges: [edgeOf(empty.id, target, "dashed", "empty", false, false)] };
   }
   if (sounds.length > MAX_SOUND_CARDS) {
     const now = sounds.filter((s) => playing.includes(s.id)).length;
@@ -183,6 +208,30 @@ function soundInputs(state: State, soundboard: Channel): { nodes: FlowNode[]; ed
 
 const pct = (v: number): string => `${volumePercent(v)}%`;
 
+const NOISE_TONE: Record<Tone, BadgeTone> = { success: "ok", danger: "bad", info: "plain", warning: "plain", neutral: "plain" };
+
+// The steps the mic goes through before its channel, in signal order: noise suppression, then gain (ADR-0040,
+// ADR-0041). A step that is off is left out, and so is the whole card when both are.
+function micStages(state: State): FlowStage[] {
+  const stages: FlowStage[] = [];
+  const noise = state.noiseSuppression;
+  if (noise.enabled) {
+    const status = noiseStatus(noise);
+    stages.push({
+      key: "noise",
+      icon: "noise",
+      title: "Noise suppression",
+      detail: pct(noise.strength),
+      badges: status ? [{ text: status.label, tone: NOISE_TONE[status.tone] }] : [],
+    });
+  }
+  const gain = effectiveGainDb(state.mic);
+  if (gain > 0) stages.push({ key: "gain", icon: "gain", title: "Gain", detail: micGainText(gain), badges: [{ text: micGainText(gain), tone: "ok" }] });
+  return stages;
+}
+
+const stageText = (s: FlowStage): string => `${s.title} ${[s.detail, ...s.badges.map((b) => b.text)].filter((t, i, all) => all.indexOf(t) === i).join(", ")}`;
+
 export function buildAudioFlow(state: State): FlowModel {
   const { channels, mixes } = state;
   const visible = mixes.filter((m) => !m.hidden);
@@ -212,7 +261,23 @@ export function buildAudioFlow(state: State): FlowModel {
     inputs.push(node({ id: "in:alerts", kind: "input", title: "Alert sounds", meta: "macOS sounds", icon: "alerts", level: levelOf(alertsChannel) }));
     edges.push(edgeOf("in:alerts", `ch:${alertsChannel.id}`, "solid", null, flowing(alertsChannel)));
   }
-  if (micChannel) edges.push(edgeOf("in:mic", `ch:${micChannel.id}`, "solid", null, flowing(micChannel)));
+  const stages = micStages(state);
+  const chain =
+    micChannel && stages.length > 0
+      ? node({
+          id: "proc:mic",
+          kind: "chain",
+          title: "Mic processing",
+          stages,
+          state: stages.map(stageText).join(", then "),
+          icon: "processing",
+          level: { kind: "processed", id: micChannel.id },
+        })
+      : null;
+  if (micChannel) {
+    const path = ["in:mic", ...(chain ? [chain.id] : []), `ch:${micChannel.id}`];
+    path.slice(1).forEach((to, i) => edges.push(edgeOf(path[i] ?? "", to, "solid", null, flowing(micChannel))));
+  }
   if (systemChannel) edges.push(edgeOf("in:system", `ch:${systemChannel.id}`, "solid", null, flowing(systemChannel)));
 
   const soundboard = channels.find((c) => c.kind === "soundboard");
@@ -239,13 +304,14 @@ export function buildAudioFlow(state: State): FlowModel {
         appIcon: { bundleId: app.bundleId, version: app.iconVersion, dim: !app.running },
         badges: app.running ? [] : [{ text: "Not running", tone: "plain" }],
         muted: !app.running,
+        closed: !app.running,
         level: levelOf(homeChannel),
       }),
     );
     if (home !== null) {
       const notes = [app.running ? null : "not running", follows ? "follows System" : null].filter((s) => s !== null);
       const quiet = follows || !app.running;
-      edges.push(edgeOf(`app:${app.bundleId}`, `ch:${home}`, quiet ? "dotted" : "solid", notes.length > 0 ? notes.join(", ") : null, flowing(homeChannel)));
+      edges.push(edgeOf(`app:${app.bundleId}`, `ch:${home}`, quiet ? "dotted" : "solid", notes.length > 0 ? notes.join(", ") : null, flowing(homeChannel), app.running));
     }
   }
 
@@ -254,7 +320,7 @@ export function buildAudioFlow(state: State): FlowModel {
     for (const m of visible) {
       const send = c.sends[m.id];
       const off = send.muted || send.volume <= 0;
-      edges.push(edgeOf(`ch:${c.id}`, `mix:${m.id}`, off ? "dashed" : "solid", send.muted ? "muted" : send.volume <= 0 ? "at 0%" : pct(send.volume), flowing(c)));
+      edges.push(edgeOf(`ch:${c.id}`, `mix:${m.id}`, off ? "dashed" : "solid", send.muted ? "muted" : send.volume <= 0 ? "at 0%" : pct(send.volume), flowing(c), !off));
     }
     return node({
       id: `ch:${c.id}`,
@@ -290,9 +356,9 @@ export function buildAudioFlow(state: State): FlowModel {
     // The personal output plays the listened mix, which may not be Personal.
     const feeder = m.id === "personal" ? listenedMix(state) : m;
     const out = `out:${m.id}`;
-    const feed = (mix: Mix): FlowEdge => (mix.muted ? edgeOf(`mix:${mix.id}`, out, "dashed", "muted") : edgeOf(`mix:${mix.id}`, out, "solid", null, fedMixes.has(`mix:${mix.id}`)));
+    const feed = (mix: Mix): FlowEdge => (mix.muted ? edgeOf(`mix:${mix.id}`, out, "dashed", "muted", false, false) : edgeOf(`mix:${mix.id}`, out, "solid", null, fedMixes.has(`mix:${mix.id}`)));
     if (m.id === "personal" && feeder?.id !== m.id) {
-      edges.push(edgeOf("mix:personal", out, "dashed", "not heard"));
+      edges.push(edgeOf("mix:personal", out, "dashed", "not heard", false, false));
       if (feeder && visible.some((v) => v.id === feeder.id)) edges.push(feed(feeder));
     } else if (feeder) {
       edges.push(feed(feeder));
@@ -311,6 +377,18 @@ export function buildAudioFlow(state: State): FlowModel {
   return {
     columns: [
       { id: "inputs", title: "Sources", noun: "source", icon: "inputs", nodes: inputs },
+      ...(chain
+        ? [
+            {
+              id: "processing",
+              title: "Processing",
+              noun: "step",
+              icon: "processing" as const,
+              nodes: [chain],
+              slots: channelNodes.map((n) => (micChannel && n.id === `ch:${micChannel.id}` ? chain : null)),
+            },
+          ]
+        : []),
       { id: "channels", title: "Channels", noun: "channel", icon: "channels", nodes: channelNodes },
       { id: "mixes", title: "Mixes", noun: "mix", icon: "levels", nodes: mixNodes },
       { id: "outputs", title: "Destinations", noun: "destination", icon: "destinations", nodes: outputNodes },
@@ -364,7 +442,7 @@ export function buildVideoFlow(state: State): FlowModel {
       const layers = scene.layers.filter((l) => l.sourceId === s.id);
       if (layers.length === 0) continue;
       const shown = layers.some((l) => l.visible);
-      edges.push(edgeOf(`src:${s.id}`, `scene:${scene.id}`, shown ? "solid" : "dashed", shown ? null : "hidden", live && shown));
+      edges.push(edgeOf(`src:${s.id}`, `scene:${scene.id}`, shown ? "solid" : "dashed", shown ? null : "hidden", live && shown, shown));
     }
     const hidden = scene.layers.filter((l) => !l.visible).length;
     return node({
@@ -392,7 +470,7 @@ export function buildVideoFlow(state: State): FlowModel {
   ];
   const liveScene = video.scenes.find((s) => s.id === video.activeSceneId);
   if (liveScene) {
-    edges.push(edgeOf(`scene:${liveScene.id}`, "out:window", outputWindow.open ? "solid" : "dashed", outputWindow.open ? null : "closed", outputWindow.open));
+    edges.push(edgeOf(`scene:${liveScene.id}`, "out:window", outputWindow.open ? "solid" : "dashed", outputWindow.open ? null : "closed", outputWindow.open, outputWindow.open));
   }
 
   return {
@@ -487,6 +565,46 @@ export function pathOf(nodeId: string, edges: readonly FlowEdge[]): Highlight {
   return { nodes, edges: lit };
 }
 
+export const CLOSED_ID = "closed:apps";
+
+export interface ClosedApps {
+  id: string;
+  label: string;
+  expanded: boolean;
+  nodes: FlowNode[];
+}
+
+/** What is on screen: closed apps folded away and only the edges worth drawing. */
+export interface FlowView {
+  columns: FlowColumn[];
+  edges: FlowEdge[];
+  legend: LegendItem[];
+  /** Inactive edges left out, so the legend can say that some routes are not shown. */
+  hiddenEdges: number;
+  closed: ClosedApps | null;
+}
+
+// Active edges are always drawn; an inactive one only on the path of the selected card. The Sources column drops
+// closed apps for one summary item, which lists them again once `closedOpen`.
+export function viewOf(model: FlowModel, selectedId: string | null, closedOpen: boolean): FlowView {
+  const closedNodes = model.columns.flatMap((c) => c.nodes).filter((n) => n.closed);
+  const expanded = closedOpen || closedNodes.some((n) => n.id === selectedId);
+  const closed: ClosedApps | null =
+    closedNodes.length > 0 ? { id: CLOSED_ID, label: `${plural(closedNodes.length, "app")} closed`, expanded, nodes: expanded ? closedNodes : [] } : null;
+  const columns = model.columns.map((c) => ({ ...c, nodes: c.nodes.filter((n) => !n.closed) }));
+  const shown = new Set([...columns.flatMap((c) => c.nodes), ...(closed?.nodes ?? [])].map((n) => n.id));
+  const lit = selectedId !== null ? pathOf(selectedId, model.edges).edges : new Set<string>();
+  const edges = model.edges.filter((e) => shown.has(e.from) && shown.has(e.to) && (e.active || lit.has(e.id)));
+  const lines = new Set(edges.map((e) => e.line));
+  return {
+    columns,
+    edges,
+    legend: model.legend.filter((item) => lines.has(item.line)),
+    hiddenEdges: model.edges.length - edges.length,
+    closed,
+  };
+}
+
 export type NavKey = "ArrowUp" | "ArrowDown" | "ArrowLeft" | "ArrowRight" | "Home" | "End";
 
 const NAV_KEYS: readonly string[] = ["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Home", "End"];
@@ -567,7 +685,7 @@ export function factsOf(n: FlowNode, nodes: ReadonlyMap<string, FlowNode>, edges
 export function audioTarget(n: FlowNode): AudioTarget | null {
   if (n.action?.type === "channel") return { channelId: n.action.channelId };
   if (n.action?.type === "mix") return { mixId: n.action.mixId };
-  if (n.level?.kind === "channel") return { channelId: n.level.id };
+  if (n.level?.kind === "channel" || n.level?.kind === "processed") return { channelId: n.level.id };
   if (n.level?.kind === "mix") return { mixId: n.level.id as MixId };
   return null;
 }

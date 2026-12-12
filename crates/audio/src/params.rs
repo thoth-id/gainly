@@ -127,6 +127,7 @@ pub struct Meters {
     channels: [[AtomicU32; CHANNELS]; MAX_CHANNELS],
     mixes: [[AtomicU32; CHANNELS]; MIX_COUNT],
     sends: [[[AtomicU32; CHANNELS]; MIX_COUNT]; MAX_CHANNELS],
+    mic_denoised: [AtomicU32; CHANNELS],
     mic_processed: [AtomicU32; CHANNELS],
     /// Strongest mic limiter reduction since the last read, in dB.
     mic_limiter: AtomicU32,
@@ -148,6 +149,7 @@ impl Meters {
             channels: array::from_fn(|_| array::from_fn(|_| AtomicU32::new(0))),
             mixes: array::from_fn(|_| array::from_fn(|_| AtomicU32::new(0))),
             sends: array::from_fn(|_| array::from_fn(|_| array::from_fn(|_| AtomicU32::new(0)))),
+            mic_denoised: array::from_fn(|_| AtomicU32::new(0)),
             mic_processed: array::from_fn(|_| AtomicU32::new(0)),
             mic_limiter: AtomicU32::new(0),
         }
@@ -166,6 +168,11 @@ impl Meters {
                 record_into(cells, [peak[0] * gain, peak[1] * gain]);
             }
         }
+    }
+
+    /// Records the Mic peak right after the noise suppression insert, before the gain.
+    pub fn record_mic_denoised(&self, peak: [f32; CHANNELS]) {
+        record_into(&self.mic_denoised, peak);
     }
 
     /// Records the Mic peak after noise suppression, gain and limiter, before the send faders.
@@ -187,6 +194,10 @@ impl Meters {
 
     pub fn take_send(&self, slot: usize, mix: Mix) -> [f32; CHANNELS] {
         self.sends.get(slot).map_or([0.0; CHANNELS], |row| take_from(&row[mix as usize]))
+    }
+
+    pub fn take_mic_denoised(&self) -> [f32; CHANNELS] {
+        take_from(&self.mic_denoised)
     }
 
     pub fn take_mic_processed(&self) -> [f32; CHANNELS] {

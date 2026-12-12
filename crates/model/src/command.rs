@@ -141,8 +141,16 @@ pub enum Command {
         #[ts(optional)]
         strength: Option<f32>,
     },
-    /// Sets the mic makeup gain in dB, 0 to 20, applied after noise suppression (ADR-0041).
-    SetMicGain { db: f32 },
+    /// Sets the mic makeup gain in dB, 0 to 20, applied after noise suppression, and switches it on
+    /// or off (ADR-0041). Fields left out keep their value.
+    SetMicGain {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        db: Option<f32>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        enabled: Option<bool>,
+    },
     /// An empty emoji or category clears it.
     UpdateSound {
         sound: String,
@@ -472,8 +480,14 @@ pub fn apply(state: &mut State, command: Command) -> Result<(), CommandError> {
             }
             return Ok(());
         }
-        Command::SetMicGain { db } => {
-            state.mic.gain_db = checked_mic_gain(db)?;
+        Command::SetMicGain { db, enabled } => {
+            let db = db.map(checked_mic_gain).transpose()?;
+            if let Some(db) = db {
+                state.mic.gain_db = db;
+            }
+            if let Some(enabled) = enabled {
+                state.mic.gain_enabled = enabled;
+            }
             return Ok(());
         }
         Command::SetPrivacy { enabled } => {

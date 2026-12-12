@@ -1,39 +1,129 @@
-.noise {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px 12px;
+/* The mic chain: one row per stage under the Mic row, joined to it by a line down the channel column. */
+.mx-subrow {
+  --chain-x: 2.25rem;
 }
 
-.noise .g-slider {
-  flex: 1 1 6rem;
-  width: auto;
+.mx-stage {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding-top: 6px;
+  padding-bottom: 6px;
+  padding-left: calc(var(--chain-x) + 20px);
+}
+
+.mx-stage::before,
+.mx-stage::after {
+  position: absolute;
+  left: var(--chain-x);
+  content: "";
+  background: var(--line);
+}
+
+.mx-stage::before {
+  top: 0;
+  bottom: 0;
+  width: 1px;
+}
+
+.mx-stage::after {
+  top: 50%;
+  width: 12px;
+  height: 1px;
+}
+
+.mx-subrow[data-last="true"] .mx-stage::before {
+  bottom: 50%;
+}
+
+.mx-stage-name {
+  min-width: 0;
+  white-space: nowrap;
+  color: var(--ink);
+  font: 500 var(--text-md)/1.4 var(--font-sans);
+}
+
+.mx-subrow[data-on="false"] .mx-stage-name {
+  color: var(--ink-muted);
+}
+
+.mx-stage-status {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+}
+
+.mx-stage-body {
+  grid-column: 2 / -1;
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding-top: 6px;
+  padding-bottom: 6px;
+}
+
+.mx-stage-body .knob {
+  --knob-size: 2rem;
+}
+
+.mx-stage-fader {
+  flex: 0 1 12rem;
   min-width: 6rem;
 }
 
-.noise-status {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
+.mx-stage-value {
+  flex: none;
+  min-width: 7ch;
+  font-size: var(--text-md);
 }
 
-.noise-level {
-  flex: 1 0 100%;
+.mx-stage-meter {
+  flex: 1 1 0;
+  min-width: 0;
 }
 
-.mic-gain {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px 12px;
+.mx-stage-meter .mx-meter {
+  width: 100%;
 }
 
-.mic-gain .g-slider {
-  flex: 1 1 6rem;
-  width: auto;
-  min-width: 6rem;
+.mx-all {
+  flex: none;
+  min-width: 5.5rem;
+  color: var(--ink-subtle);
+  font: 400 var(--text-xs)/1.35 var(--font-sans);
 }
 
-.mic-gain-value {
-  min-width: 4.5em;
+.mx-stage-body .mx-control {
+  max-width: 34rem;
+}
+
+/* Stacked, the stages sit inside the Mic card: the body lines up under the stage name and the chain line runs on past it. */
+.matrix-page[data-layout="stacked"] .mx-stage-body {
+  position: relative;
+  padding-top: 0;
+  padding-left: calc(var(--chain-x) + 20px);
+}
+
+.matrix-page[data-layout="stacked"] .mx-subrow[data-last="false"] .mx-stage-body::before {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: var(--chain-x);
+  width: 1px;
+  content: "";
+  background: var(--line);
+}
+
+.matrix-page[data-layout="stacked"] .mx-stage-body .mx-all {
+  display: none;
+}
+
+.matrix-page[data-layout="stacked"] .mx-stage-body .mx-control {
+  flex: 1 1 auto;
+  max-width: none;
+}
+
+.matrix-page[data-layout="stacked"] .mx-stage {
+  border-bottom: 0;
 }

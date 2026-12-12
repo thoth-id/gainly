@@ -4,7 +4,7 @@ import type { NoiseSuppression } from "@app/client";
 import { initialState, applyCommand } from "../../mock/testCore.ts";
 import { audioMock } from "../audio/mock.ts";
 import { noiseMock } from "./mock.ts";
-import { noiseAnnouncement, noiseStatus, noiseStrengthCommand, noiseStrengthText, noiseToggleCommand, noiseToggleTitle } from "./noiseLogic.ts";
+import { noiseAnnouncement, noiseStatus, noiseStrengthCommand, noiseStrengthText, noiseStrengthTitle, noiseToggleCommand, noiseToggleTitle } from "./noiseLogic.ts";
 
 const noise = (patch: Partial<NoiseSuppression>): NoiseSuppression => ({ enabled: false, strength: 0.7, state: "off", latencyMs: 0, misses: 0, ...patch });
 
@@ -32,28 +32,33 @@ test("the status shows nothing while off, then loading, the added latency or the
   assert.equal(failed?.loading, false);
 });
 
-test("the mock core turns it on and off and keeps the strength", () => {
+test("the mock core starts with it on so the chain shows, turns it off and on and keeps the strength", () => {
   const s = initialState();
-  assert.equal(s.noiseSuppression.enabled, false);
-  assert.equal(applyCommand(s, { type: "setNoiseSuppression", enabled: true }).ok, true);
-  assert.deepEqual([s.noiseSuppression.state, s.noiseSuppression.latencyMs], ["active", 41]);
-  applyCommand(s, { type: "setNoiseSuppression", strength: 0.3 });
-  assert.deepEqual([s.noiseSuppression.enabled, s.noiseSuppression.strength], [true, 0.3]);
-  applyCommand(s, { type: "setNoiseSuppression", enabled: false });
+  assert.deepEqual([s.noiseSuppression.enabled, s.noiseSuppression.strength, s.noiseSuppression.state], [true, 0.25, "active"]);
+  assert.equal(applyCommand(s, { type: "setNoiseSuppression", enabled: false }).ok, true);
   assert.deepEqual([s.noiseSuppression.state, s.noiseSuppression.latencyMs], ["off", 0]);
+  applyCommand(s, { type: "setNoiseSuppression", strength: 0.3 });
+  applyCommand(s, { type: "setNoiseSuppression", enabled: true });
+  assert.deepEqual([s.noiseSuppression.enabled, s.noiseSuppression.strength], [true, 0.3]);
+  assert.deepEqual([s.noiseSuppression.state, s.noiseSuppression.latencyMs], ["active", 41]);
 });
 
 test("the mock core meters the mic after the suppressor only while it is on, below the raw level", () => {
   const s = initialState();
-  assert.equal(noiseMock.meters?.(s, 1, 0).micProcessed, undefined);
-  applyCommand(s, { type: "setNoiseSuppression", enabled: true });
-  const processed = noiseMock.meters?.(s, 1, 0).micProcessed;
   const raw = audioMock.meters?.(s, 1, 0).channels?.mic;
-  assert.ok(processed && raw && processed[0] < raw[0] && processed[1] < raw[1]);
+  const denoised = noiseMock.meters?.(s, 1, 0).micDenoised;
+  assert.ok(denoised && raw && denoised[0] < raw[0] && denoised[1] < raw[1]);
+  applyCommand(s, { type: "setNoiseSuppression", enabled: false });
+  assert.equal(noiseMock.meters?.(s, 1, 0).micDenoised, undefined);
 });
 
 test("the mock core refuses a strength out of range", () => {
   const s = initialState();
   assert.equal(applyCommand(s, { type: "setNoiseSuppression", strength: 2 }).ok, false);
-  assert.equal(s.noiseSuppression.strength, 0.7);
+  assert.equal(s.noiseSuppression.strength, 0.25);
+});
+
+test("the strength title says what the slider does or why it is idle", () => {
+  assert.match(noiseStrengthTitle(true), /removed/);
+  assert.match(noiseStrengthTitle(false), /on to change/);
 });

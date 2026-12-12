@@ -32,8 +32,13 @@ pub struct Meters {
     /// How far each playing sound is in its clip, 0.0 to 1.0.
     #[serde(default)]
     pub sounds: HashMap<String, f32>,
+    /// The Mic level right after noise suppression, before the gain. Only present while the
+    /// suppression is active (ADR-0040).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub mic_denoised: Option<[f32; 2]>,
     /// The Mic level after noise suppression, gain and limiter, before the faders. Only present
-    /// while the suppression is active or the mic gain is above 0 dB (ADR-0040, ADR-0041).
+    /// while the suppression is active or the effective mic gain is above 0 dB (ADR-0040, ADR-0041).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub mic_processed: Option<[f32; 2]>,

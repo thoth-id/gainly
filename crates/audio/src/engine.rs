@@ -202,6 +202,7 @@ impl Engine {
                 if let Some(insert) = self.insert.as_mut() {
                     insert_done = insert.process(buffer, open);
                 }
+                self.shared.meters.record_mic_denoised(peak(buffer));
                 let reduction = self.mic_dynamics.process(buffer, self.shared.params.mic_gain());
                 self.shared.meters.record_mic_limiter(reduction);
                 let processed = peak(buffer);
