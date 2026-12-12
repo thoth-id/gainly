@@ -7,6 +7,7 @@ use rtrb::{Consumer, Producer, RingBuffer};
 
 use crate::bridge::{BridgeConsumer, BridgeProducer};
 use crate::frames::{CHANNELS, MAX_BLOCK_FRAMES, peak};
+use crate::mic_dynamics::MicDynamics;
 use crate::mixer::Mixer;
 use crate::noise::{MicInsert, NoiseSuppression};
 use crate::params::{MAX_CHANNELS, MIC_SLOT, MIX_COUNT, Meters, Mix, MixerParams, SOUNDBOARD_SLOT};
@@ -65,6 +66,7 @@ pub struct Engine {
     retired: Producer<Retired>,
     inserts: Consumer<Box<MicInsert>>,
     insert: Option<Box<MicInsert>>,
+    mic_dynamics: MicDynamics,
     inputs: [Option<Box<BridgeConsumer>>; MAX_CHANNELS],
     memory: [Option<Box<SharedInput>>; MAX_CHANNELS],
     /// Sample time after the last block, for callers that do not pass a time.
@@ -98,6 +100,7 @@ pub fn engine() -> (Engine, EngineHandle) {
         retired: retired_tx,
         inserts,
         insert: None,
+        mic_dynamics: MicDynamics::new(),
         inputs: array::from_fn(|_| None),
         memory: array::from_fn(|_| None),
         clock: 0,
@@ -195,14 +198,17 @@ impl Engine {
             }
             let level = peak(buffer);
             self.shared.meters.record_channel(slot, level);
-            let sent = match self.insert.as_mut() {
-                Some(insert) if slot == MIC_SLOT => {
+            let sent = if slot == MIC_SLOT {
+                if let Some(insert) = self.insert.as_mut() {
                     insert_done = insert.process(buffer, open);
-                    let cleaned = peak(buffer);
-                    self.shared.meters.record_mic_processed(cleaned);
-                    cleaned
                 }
-                _ => level,
+                let reduction = self.mic_dynamics.process(buffer, self.shared.params.mic_gain());
+                self.shared.meters.record_mic_limiter(reduction);
+                let processed = peak(buffer);
+                self.shared.meters.record_mic_processed(processed);
+                processed
+            } else {
+                level
             };
             self.shared.meters.record_sends(slot, sent, self.shared.params.send_gains(slot));
         }

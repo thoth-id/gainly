@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 
 use crate::appearance::{Appearance, IconId};
-use crate::command::{MAX_CHANNELS, checked_name};
+use crate::command::{MAX_CHANNELS, MAX_MIC_GAIN_DB, checked_name};
 use crate::devices::{MAX_REMEMBERED, remembered_stub};
 use crate::hardware::HardwareVolume;
 use crate::noise_suppression::DEFAULT_NOISE_STRENGTH;
@@ -26,7 +26,8 @@ use crate::video::{
 /// 7 added the push-to-talk mixes and the privacy scene; older files load with no push-to-talk
 /// mix and the Be right back scene as the privacy scene, when it exists.
 /// 8 added noise suppression on the mic; older files load with it off at the default strength.
-pub const STATE_VERSION: u32 = 8;
+/// 9 added the mic gain; older files load with 0 dB.
+pub const STATE_VERSION: u32 = 9;
 const OLDEST_READABLE_VERSION: u32 = 1;
 
 const STATE_FILE: &str = "state.json";
@@ -230,6 +231,9 @@ struct StoredState {
     /// Missing in files older than version 8.
     #[serde(default = "default_noise_strength")]
     noise_suppression_strength: f32,
+    /// Missing in files older than version 9.
+    #[serde(default)]
+    mic_gain_db: f32,
 }
 
 impl StoredState {
@@ -252,6 +256,7 @@ impl StoredState {
             privacy_scene_id: state.privacy.scene_id.clone(),
             noise_suppression_enabled: state.noise_suppression.enabled,
             noise_suppression_strength: state.noise_suppression.strength,
+            mic_gain_db: state.mic.gain_db,
         }
     }
 
@@ -340,6 +345,7 @@ impl StoredState {
         };
         state.noise_suppression.enabled = self.noise_suppression_enabled;
         state.noise_suppression.strength = if self.noise_suppression_strength.is_finite() { unit(self.noise_suppression_strength) } else { DEFAULT_NOISE_STRENGTH };
+        state.mic.gain_db = if self.mic_gain_db.is_finite() { self.mic_gain_db.clamp(0.0, MAX_MIC_GAIN_DB) } else { 0.0 };
         Ok(state)
     }
 }

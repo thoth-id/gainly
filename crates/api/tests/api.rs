@@ -115,6 +115,7 @@ async fn http_rules_and_websocket_flow() {
             sends: [("mic".to_string(), MixMeters { personal: [-20.0, -120.0], chat: [-120.0; 2], stream: [-120.0; 2] })].into(),
             sounds: Default::default(),
             mic_processed: None,
+            mic_limiter_reduction_db: None,
         });
         let meters = json(&socket.read_text().unwrap().unwrap());
         assert_eq!(meters["type"], "meters");

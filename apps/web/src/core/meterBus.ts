@@ -5,12 +5,13 @@ type MeterKey =
   | { kind: "mix"; id: string }
   | { kind: "send"; id: string; mix: MixId }
   | { kind: "processed"; id: string }
-  | { kind: "sound"; id: string };
-export type LevelKey = Exclude<MeterKey, { kind: "sound" }>;
+  | { kind: "sound"; id: string }
+  | { kind: "limiter" };
+export type LevelKey = Exclude<MeterKey, { kind: "sound" | "limiter" }>;
 type MeterListener = (left: number, right: number, dtMs: number) => void;
 
 // dBFS pair for a key; a channel or send the core has not reported reads as silence. The processed key is the
-// mic after noise suppression, whatever its id.
+// mic after noise suppression, gain and limiter, whatever its id.
 export function pickMeter(m: Meters, key: LevelKey): [number, number] {
   const pair =
     key.kind === "channel"
@@ -21,6 +22,11 @@ export function pickMeter(m: Meters, key: LevelKey): [number, number] {
           ? m.micProcessed
           : m.mixes[key.id as MixId];
   return pair ?? [SILENCE_DB, SILENCE_DB];
+}
+
+// How far the mic limiter pulled the level down, in dB; zero when the core sends none.
+export function pickLimiterReduction(m: Meters): number {
+  return m.micLimiterReductionDb ?? 0;
 }
 
 // How far into its clip a sound is, 0..1; a sound that is not playing reads as 0.
@@ -57,6 +63,7 @@ export class MeterBus {
     const m = this.latest;
     if (!m) return [0, 0];
     if (key.kind === "sound") return [pickSoundProgress(m, key.id), 0];
+    if (key.kind === "limiter") return [pickLimiterReduction(m), 0];
     const [left, right] = pickMeter(m, key);
     return [dbToLevel(left), dbToLevel(right)];
   }

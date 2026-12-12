@@ -20,3 +20,20 @@
 .noise-level {
   flex: 1 0 100%;
 }
+
+.mic-gain {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+}
+
+.mic-gain .g-slider {
+  flex: 1 1 6rem;
+  width: auto;
+  min-width: 6rem;
+}
+
+.mic-gain-value {
+  min-width: 4.5em;
+}

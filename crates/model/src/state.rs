@@ -315,11 +315,14 @@ pub struct MicStatus {
     /// What wants the mic now. Empty while idle, and while the mic is held open after the last need ended. Runtime only.
     #[serde(default)]
     pub reasons: Vec<CaptureReason>,
+    /// Makeup gain after noise suppression, 0 to 20 dB, the same in every mix (ADR-0041). Stored.
+    #[serde(default)]
+    pub gain_db: f32,
 }
 
 impl Default for MicStatus {
     fn default() -> MicStatus {
-        MicStatus { enabled: true, active: false, reasons: Vec::new() }
+        MicStatus { enabled: true, active: false, reasons: Vec::new(), gain_db: 0.0 }
     }
 }
 

@@ -61,6 +61,9 @@ mod now_playing_tests;
 mod discord_tests;
 
 #[cfg(test)]
+mod mic_gain_tests;
+
+#[cfg(test)]
 mod noise_suppression_tests;
 
 #[cfg(test)]

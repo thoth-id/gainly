@@ -2,6 +2,7 @@ import { useState, type CSSProperties, type ReactNode } from "react";
 import { useAnnounce } from "../../shared/announce.tsx";
 import { useCore } from "../../core/core.tsx";
 import { noiseAnnouncement, noiseStatus, noiseStrengthCommand, noiseStrengthText, noiseToggleCommand, noiseToggleTitle } from "./noiseLogic.ts";
+import { micProcessed } from "./micGainLogic.ts";
 import { Meter } from "../../shared/ui/Meter.tsx";
 import { Badge } from "../../shared/ui/Badge.tsx";
 import { Toggle } from "../../shared/ui/Toggle.tsx";
@@ -53,9 +54,9 @@ export function NoiseControls(): ReactNode {
           </Badge>
         )}
       </span>
-      {mic && noise.state === "active" && (
-        <div className="noise-level" role="img" aria-label="After noise suppression">
-          <Meter bus={meters} source={{ kind: "processed", id: mic.id }} className="mx-meter" title="Mic level after noise suppression" />
+      {mic && micProcessed(noise.state === "active", state.mic.gainDb) && (
+        <div className="noise-level" role="img" aria-label="Mic level after processing">
+          <Meter bus={meters} source={{ kind: "processed", id: mic.id }} className="mx-meter" title="Mic level after noise suppression, gain and limiter" />
         </div>
       )}
       {noise.enabled && (

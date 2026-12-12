@@ -225,6 +225,8 @@ ADR-0030. Push to talk is a toggle per visible mix under the Mic row in Audio (m
 
 ADR-0040. Under the Mic row in Audio: a `Noise suppression` toggle (`aria-pressed`, graphic-eq icon) and, while it is on, a strength slider with its percent (applied when the pointer or key is released). A badge next to the toggle, `role="status"`, shows `Loading` with a spinner while the model loads, the added delay such as `+41 ms` (success) while it cleans, and `Failed` (danger) if the model could not load; the title explains each. Nothing shows while it is off.
 
+ADR-0041. Below it, a `Mic gain` slider from 0 to +20 dB in 0.5 steps with its value (`+6.0 dB`), applied when the pointer or key is released, and a `Limiting` badge (warning, held for 0.4 s) that shows while the limiter pulls the level down. The second meter under the Mic row reads the mic after the suppressor, gain and limiter, and shows while suppression is active or the gain is above 0 dB.
+
 ### Capture switches
 
 ADR-0018 and ADR-0019. The Mic row has a power toggle (`aria-pressed`) and a badge: `Live` (success) only while the mic is open, neutral `Idle` when closed, `Off` when switched off, with a title that says why. A switched-off row dims its sends and meter to 0.45 but keeps the name and badge legible. System, Alerts and app channels show the same badge without a power toggle: `Live` while the source is read, otherwise `Idle`. The soundboard has none. Video has its own badge and a Video capture switch.

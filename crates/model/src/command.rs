@@ -141,6 +141,8 @@ pub enum Command {
         #[ts(optional)]
         strength: Option<f32>,
     },
+    /// Sets the mic makeup gain in dB, 0 to 20, applied after noise suppression (ADR-0041).
+    SetMicGain { db: f32 },
     /// An empty emoji or category clears it.
     UpdateSound {
         sound: String,
@@ -244,6 +246,16 @@ fn checked_strength(strength: f32) -> Result<f32, CommandError> {
         Ok(strength)
     } else {
         Err(CommandError::OutOfRange("strength"))
+    }
+}
+
+pub(crate) const MAX_MIC_GAIN_DB: f32 = 20.0;
+
+fn checked_mic_gain(db: f32) -> Result<f32, CommandError> {
+    if db.is_finite() && (0.0..=MAX_MIC_GAIN_DB).contains(&db) {
+        Ok(db)
+    } else {
+        Err(CommandError::OutOfRange("db"))
     }
 }
 
@@ -458,6 +470,10 @@ pub fn apply(state: &mut State, command: Command) -> Result<(), CommandError> {
             if let Some(strength) = strength {
                 state.noise_suppression.strength = strength;
             }
+            return Ok(());
+        }
+        Command::SetMicGain { db } => {
+            state.mic.gain_db = checked_mic_gain(db)?;
             return Ok(());
         }
         Command::SetPrivacy { enabled } => {

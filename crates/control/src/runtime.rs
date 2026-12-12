@@ -295,6 +295,9 @@ impl AudioRuntime {
     /// Writes channel and mix volumes and mutes into the engine's gain targets. Cheap: no device calls.
     pub fn apply_params(&mut self, state: &State) {
         self.apply_mic_noise();
+        if let Some(shared) = self.shared() {
+            shared.params.set_mic_gain_db(state.mic.gain_db);
+        }
         self.send_level(state);
         let device_volume = self.personal_device_volume(state);
         let Some(shared) = self.shared() else { return };
@@ -639,12 +642,14 @@ impl AudioRuntime {
                     .collect(),
                 sounds: HashMap::new(),
                 mic_processed: None,
+                mic_limiter_reduction_db: None,
             };
         };
         let meters = &shared.meters;
         let db = |peak: [f32; 2]| [to_dbfs(peak[0]), to_dbfs(peak[1])];
         let mic_processed = db(meters.take_mic_processed());
-        let processed = state.noise_suppression.state == NoiseState::Active;
+        let limiter_reduction = meters.take_mic_limiter();
+        let processed = state.noise_suppression.state == NoiseState::Active || state.mic.gain_db > 0.0;
         Meters {
             channels: state
                 .channels
@@ -672,6 +677,7 @@ impl AudioRuntime {
                 .collect(),
             sounds: HashMap::new(),
             mic_processed: processed.then_some(mic_processed),
+            mic_limiter_reduction_db: processed.then_some(limiter_reduction),
         }
     }
 

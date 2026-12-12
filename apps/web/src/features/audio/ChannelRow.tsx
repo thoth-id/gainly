@@ -19,6 +19,7 @@ import { Menu, type MenuItem } from "../../shared/ui/Menu.tsx";
 import { Meter } from "../../shared/ui/Meter.tsx";
 import { ReorderGrip } from "../../shared/ui/ReorderGrip.tsx";
 import { NoiseControls } from "../noise/NoiseControls.tsx";
+import { MicGainControls } from "../noise/MicGainControls.tsx";
 import { PushToTalk, TalkStatus } from "../talk/TalkControls.tsx";
 import { Tile } from "../../shared/ui/Tile.tsx";
 import { Toggle } from "../../shared/ui/Toggle.tsx";
@@ -121,6 +122,7 @@ export function ChannelRow({ channel, index, count, controls, apps, itemAttrs, g
         </div>
         {mic && <TalkStatus state={state} />}
         {mic && <NoiseControls />}
+        {mic && <MicGainControls />}
       </div>
       {state.mixes.map((mix) => {
         if (mix.hidden) {

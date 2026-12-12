@@ -2,6 +2,7 @@ use std::array;
 use std::sync::atomic::{AtomicU32, Ordering};
 
 use crate::frames::CHANNELS;
+use crate::mic_dynamics::db_to_gain;
 
 pub const MAX_CHANNELS: usize = 16;
 pub const MIC_SLOT: usize = 0;
@@ -36,6 +37,8 @@ pub struct MixerParams {
     /// Frames a change of the target takes, per cell. Zero means one block.
     ramps: [[AtomicU32; MIX_COUNT]; MAX_CHANNELS],
     monitor: [AtomicU32; MIX_COUNT],
+    /// Linear mic makeup gain (ADR-0041).
+    mic_gain: AtomicU32,
 }
 
 impl MixerParams {
@@ -43,7 +46,16 @@ impl MixerParams {
         let silent = || array::from_fn(|_| array::from_fn(|_| AtomicU32::new(0.0_f32.to_bits())));
         let personal = AtomicU32::new(1.0_f32.to_bits());
         let monitor = [personal, AtomicU32::new(0.0_f32.to_bits()), AtomicU32::new(0.0_f32.to_bits())];
-        MixerParams { targets: silent(), send_gains: silent(), ramps: array::from_fn(|_| array::from_fn(|_| AtomicU32::new(0))), monitor }
+        MixerParams { targets: silent(), send_gains: silent(), ramps: array::from_fn(|_| array::from_fn(|_| AtomicU32::new(0))), monitor, mic_gain: AtomicU32::new(1.0_f32.to_bits()) }
+    }
+
+    /// Mic makeup gain in dB, 0 to 20, applied after noise suppression (ADR-0041).
+    pub fn set_mic_gain_db(&self, db: f32) {
+        self.mic_gain.store(db_to_gain(db).to_bits(), Ordering::Relaxed);
+    }
+
+    pub fn mic_gain(&self) -> f32 {
+        f32::from_bits(self.mic_gain.load(Ordering::Relaxed))
     }
 
     /// Gain of each mix on its way to the personal output device (the headphones). The control
@@ -116,6 +128,8 @@ pub struct Meters {
     mixes: [[AtomicU32; CHANNELS]; MIX_COUNT],
     sends: [[[AtomicU32; CHANNELS]; MIX_COUNT]; MAX_CHANNELS],
     mic_processed: [AtomicU32; CHANNELS],
+    /// Strongest mic limiter reduction since the last read, in dB.
+    mic_limiter: AtomicU32,
 }
 
 fn record_into(cells: &[AtomicU32; CHANNELS], peak: [f32; CHANNELS]) {
@@ -135,6 +149,7 @@ impl Meters {
             mixes: array::from_fn(|_| array::from_fn(|_| AtomicU32::new(0))),
             sends: array::from_fn(|_| array::from_fn(|_| array::from_fn(|_| AtomicU32::new(0)))),
             mic_processed: array::from_fn(|_| AtomicU32::new(0)),
+            mic_limiter: AtomicU32::new(0),
         }
     }
 
@@ -153,9 +168,13 @@ impl Meters {
         }
     }
 
-    /// Records the Mic peak after the noise suppression insert, before the send faders.
+    /// Records the Mic peak after noise suppression, gain and limiter, before the send faders.
     pub fn record_mic_processed(&self, peak: [f32; CHANNELS]) {
         record_into(&self.mic_processed, peak);
+    }
+
+    pub fn record_mic_limiter(&self, reduction_db: f32) {
+        self.mic_limiter.fetch_max(reduction_db.max(0.0).to_bits(), Ordering::Relaxed);
     }
 
     pub fn record_mix(&self, mix: Mix, peak: [f32; CHANNELS]) {
@@ -172,6 +191,10 @@ impl Meters {
 
     pub fn take_mic_processed(&self) -> [f32; CHANNELS] {
         take_from(&self.mic_processed)
+    }
+
+    pub fn take_mic_limiter(&self) -> f32 {
+        f32::from_bits(self.mic_limiter.swap(0, Ordering::Relaxed))
     }
 
     pub fn take_mix(&self, mix: Mix) -> [f32; CHANNELS] {
