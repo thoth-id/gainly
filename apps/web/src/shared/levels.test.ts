@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { clamp01, peakHold, rateLimit, smoothLevel, volumeToDb, type Clock } from "./levels.ts";
+import { clamp01, peakDbText, peakHold, peakText, peakTitle, rateLimit, smoothLevel, volumeToDb, type Clock } from "./levels.ts";
 
 test("smoothLevel attacks instantly and releases gradually", () => {
   assert.equal(smoothLevel(0.2, 0.8, 33), 0.8);
@@ -70,4 +70,18 @@ test("peakHold rises at once, holds, then falls linearly", () => {
   assert.equal(falling.heldMs, 1200);
   assert.ok(Math.abs(falling.peak - 0.8) < 1e-9);
   assert.equal(peakHold(0.9, 2000, 0.85, 1000).peak, 0.85);
+});
+
+test("the peak readout is in dB on the meter scale", () => {
+  assert.equal(peakText(1), "0.0 dB peak");
+  assert.equal(peakText(0.5), "-30.0 dB peak");
+  assert.equal(peakText(0), "Silent");
+  assert.equal(peakDbText(0.5), "-30.0 dB");
+  assert.equal(peakDbText(0), "Silent");
+});
+
+test("the meter hover text joins the title and the live peak", () => {
+  assert.equal(peakTitle("Mic level", 0.5), "Mic level · Peak -30.0 dB");
+  assert.equal(peakTitle(undefined, 1), "Peak 0.0 dB");
+  assert.equal(peakTitle("Mic level", 0), "Mic level · Peak silent");
 });

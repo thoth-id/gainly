@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { activeSends, audioTarget, buildAudioFlow, buildVideoFlow, CLOSED_ID, curvePath, joinNames, describeNode, edgePaths, factsOf, inPort, linkedTo, navigate, nodeMap, outPort, pathOf, peakText, relativeBox, viewOf, type FlowEdge } from "./flowLogic.ts";
+import { activeSends, audioTarget, buildAudioFlow, buildVideoFlow, CLOSED_ID, curvePath, joinNames, describeNode, edgePaths, factsOf, inPort, linkedTo, navigate, nodeMap, outPort, pathOf, relativeBox, viewOf, type FlowEdge } from "./flowLogic.ts";
 import { initialState } from "../../mock/testCore.ts";
 
 test("ports sit on the middle of the right and left edges", () => {
@@ -348,12 +348,6 @@ test("the processing card opens the Mic strip in Audio and sits on the path from
   const hl = pathOf("proc:mic", model.edges);
   assert.ok(hl.nodes.has("in:mic") && hl.nodes.has("ch:mic"));
   assert.equal(describeNode(nodes.get("proc:mic")!, nodes, model.edges), "Mic processing chain, Noise suppression 25%, +41 ms, then Gain +6.0 dB: from Elgato Wave:3; to Mic");
-});
-
-test("the peak readout is in dB on the meter scale", () => {
-  assert.equal(peakText(1), "0.0 dB peak");
-  assert.equal(peakText(0.5), "-30.0 dB peak");
-  assert.equal(peakText(0), "Silent");
 });
 
 test("an edge is active when it carries sound: a send that is on, a running app, even one that follows System", () => {

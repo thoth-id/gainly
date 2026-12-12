@@ -74,7 +74,7 @@
 
 .mx-stage-value {
   flex: none;
-  min-width: 7ch;
+  min-width: 9ch;
   font-size: var(--text-md);
 }
 
@@ -85,6 +85,15 @@
 
 .mx-stage-meter .mx-meter {
   width: 100%;
+}
+
+.mx-stage-peak {
+  flex: none;
+  min-width: 8ch;
+  color: var(--ink-muted);
+  font: 400 var(--text-xs)/1.35 var(--font-mono);
+  text-align: right;
+  white-space: nowrap;
 }
 
 .mx-all {

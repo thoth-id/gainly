@@ -1,4 +1,5 @@
 import { METER_FLOOR_DB, SILENCE_DB } from "@app/client";
+import { formatDb } from "./format.ts";
 
 export function clamp01(v: number): number {
   return v < 0 ? 0 : v > 1 ? 1 : v;
@@ -75,4 +76,20 @@ export function peakHold(peak: number, heldMs: number, level: number, dtMs: numb
   const held = heldMs + dtMs;
   const falling = Math.max(0, held - Math.max(heldMs, holdMs));
   return { peak: Math.max(level, peak - (fallPerSec * falling) / 1000), heldMs: held };
+}
+
+// `level` is the 0..1 meter scale, linear in dB from -60 to 0.
+export function peakDbText(level: number): string {
+  return level > 0 ? formatDb((level - 1) * 60) : "Silent";
+}
+
+// The peak readout under a meter: "-18.4 dB peak".
+export function peakText(level: number): string {
+  return level > 0 ? `${peakDbText(level)} peak` : "Silent";
+}
+
+// A meter's hover text: its own title, then the live peak.
+export function peakTitle(title: string | undefined, level: number): string {
+  const peak = level > 0 ? `Peak ${peakDbText(level)}` : "Peak silent";
+  return title ? `${title} · ${peak}` : peak;
 }

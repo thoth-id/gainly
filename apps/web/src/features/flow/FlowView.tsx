@@ -15,7 +15,6 @@ import {
   navigate,
   nodeMap,
   pathOf,
-  peakText,
   relativeBox,
   viewOf,
   type ClosedApps,
@@ -31,9 +30,9 @@ import {
   type NavKey,
 } from "./flowLogic.ts";
 import { GLYPH_ICON } from "@app/client";
-import type { LevelKey } from "../../core/meterBus.ts";
 import { MIX_META } from "../../shared/mixMeta.ts";
-import { peakHold, smoothLevel } from "../../shared/levels.ts";
+import { peakText } from "../../shared/levels.ts";
+import { PeakReadout } from "../../shared/ui/PeakReadout.tsx";
 import { AppIcon } from "../../shared/ui/AppIcon.tsx";
 import { useNavigate } from "../../app/navigation.tsx";
 import { CaptureBadge } from "../../shared/ui/CaptureBadge.tsx";
@@ -368,36 +367,6 @@ function Legend({ view }: { view: FlowView }): ReactNode {
   );
 }
 
-// The highest recent level of either side, in dB, written straight to the DOM like the meter cells.
-function PeakReadout({ source }: { source: LevelKey }): ReactNode {
-  const { meters } = useCore();
-  const ref = useRef<HTMLSpanElement>(null);
-  const { kind, id } = source;
-  const mix = source.kind === "send" ? source.mix : undefined;
-  useEffect(() => {
-    let l = 0;
-    let r = 0;
-    let held = { peak: 0, heldMs: 0 };
-    let shown = "";
-    const key: LevelKey = mix !== undefined ? { kind: "send", id, mix } : kind === "mix" || kind === "denoised" || kind === "processed" ? { kind, id } : { kind: "channel", id };
-    return meters.subscribe(key, (tl, tr, dt) => {
-      l = smoothLevel(l, tl, dt);
-      r = smoothLevel(r, tr, dt);
-      held = peakHold(held.peak, held.heldMs, Math.max(l, r), dt);
-      const text = peakText(held.peak);
-      if (text !== shown && ref.current) {
-        ref.current.textContent = text;
-        shown = text;
-      }
-    });
-  }, [meters, kind, id, mix]);
-  return (
-    <span ref={ref} className="caption flow-peak" aria-hidden="true">
-      {peakText(0)}
-    </span>
-  );
-}
-
 function LimiterOnGain({ stage }: { stage: FlowStage }): ReactNode {
   const { meters } = useCore();
   return stage.key === "gain" ? <LimiterLamp bus={meters} /> : null;
@@ -508,8 +477,8 @@ function Aside({ node, column, nodes, edges }: { node: FlowNode | null; column: 
       {level && (
         <div className="flow-section">
           <div className="caption flow-caption">Level{levelOwner && levelOwner.id !== node.id ? ` on ${levelOwner.title}` : ""}</div>
-          <Meter bus={meters} source={level} peak />
-          <PeakReadout source={level} />
+          <Meter bus={meters} source={level} />
+          <PeakReadout source={level} format={peakText} className="caption flow-peak" />
         </div>
       )}
       {action?.type === "channel" && (

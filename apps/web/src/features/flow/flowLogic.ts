@@ -4,7 +4,7 @@ import type { LevelKey } from "../../core/meterBus.ts";
 import type { Tone } from "../../shared/ui/Badge.tsx";
 import { MIX_META, CHANNEL_ICON, destinationText } from "../../shared/mixMeta.ts";
 import { appHome, buildApps } from "../audio/routing.ts";
-import { formatDb, plural } from "../../shared/format.ts";
+import { plural } from "../../shared/format.ts";
 import { effectiveGainDb, micGainText } from "../noise/micGainLogic.ts";
 import { noiseStatus } from "../noise/noiseLogic.ts";
 
@@ -688,10 +688,4 @@ export function audioTarget(n: FlowNode): AudioTarget | null {
   if (n.level?.kind === "channel" || n.level?.kind === "processed") return { channelId: n.level.id };
   if (n.level?.kind === "mix") return { mixId: n.level.id as MixId };
   return null;
-}
-
-// The peak readout under a meter: "-18.4 dB peak". `level` is the 0..1 meter scale, linear in dB from -60 to 0.
-export function peakText(level: number): string {
-  if (!(level > 0)) return "Silent";
-  return `${formatDb((level - 1) * 60)} peak`;
 }

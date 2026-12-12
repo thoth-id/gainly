@@ -7,6 +7,8 @@ import { Badge } from "../../shared/ui/Badge.tsx";
 import { Fader } from "../../shared/ui/Fader.tsx";
 import { Knob } from "../../shared/ui/Knob.tsx";
 import { Meter } from "../../shared/ui/Meter.tsx";
+import { PeakReadout } from "../../shared/ui/PeakReadout.tsx";
+import { peakDbText } from "../../shared/levels.ts";
 import { Toggle } from "../../shared/ui/Toggle.tsx";
 import { LimiterLamp } from "./LimiterLamp.tsx";
 import { gainFromUnit, gainToUnit, micGainAnnouncement, micGainCommand, micGainSwitchCommand, micGainSwitchTitle, micGainText, micGainTitle } from "./micGainLogic.ts";
@@ -70,6 +72,7 @@ function StageRow({ name, last, enabled, toggleTitle, onToggle, status, controls
             {valueText}
           </span>
           <div className="mx-stage-meter">{level}</div>
+          <PeakReadout source={meter} format={peakDbText} className="mx-stage-peak" />
         </div>
       </div>
     </Wrapper>

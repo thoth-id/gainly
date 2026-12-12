@@ -1,6 +1,7 @@
 import { useEffect, useRef, type ReactNode, type RefObject } from "react";
 import { dbToLevel } from "@app/client";
-import { peakHold, smoothLevel } from "../levels.ts";
+import { peakHold, peakTitle, smoothLevel } from "../levels.ts";
+import { meterKey, subscribePeak } from "./PeakReadout.tsx";
 import type { LevelKey, MeterBus } from "../../core/meterBus.ts";
 
 interface MeterProps {
@@ -9,7 +10,6 @@ interface MeterProps {
   className?: string;
   title?: string;
   orientation?: "horizontal" | "vertical";
-  peak?: boolean;
 }
 
 const CELLS = 24;
@@ -28,9 +28,11 @@ interface ChannelDraw {
 
 // Decorative: levels are never announced. Like Grid's meter, each channel is a row of real cells, so a lit cell is
 // always whole; a frame only toggles the cells whose state changed.
-export function Meter({ bus, source, className, title, orientation = "horizontal", peak = false }: MeterProps): ReactNode {
+export function Meter({ bus, source, className, title, orientation = "horizontal" }: MeterProps): ReactNode {
   const left = useRef<HTMLDivElement>(null);
   const right = useRef<HTMLDivElement>(null);
+  const root = useRef<HTMLDivElement>(null);
+  const stopHover = useRef<(() => void) | null>(null);
   const { kind, id } = source;
   const mix = source.kind === "send" ? source.mix : undefined;
 
@@ -41,14 +43,13 @@ export function Meter({ bus, source, className, title, orientation = "horizontal
       left: { lit: 0, peakCell: -1, hold: { peak: 0, heldMs: 0 } },
       right: { lit: 0, peakCell: -1, hold: { peak: 0, heldMs: 0 } },
     };
-    const key: LevelKey = mix !== undefined ? { kind: "send", id, mix } : kind === "mix" || kind === "denoised" || kind === "processed" ? { kind, id } : { kind: "channel", id };
+    const key = meterKey(kind, id, mix);
     const draw = (el: HTMLDivElement | null, level: number, side: ChannelDraw, dt: number): void => {
       if (!el) return;
       const cells = el.children;
       const lit = cell(level);
       for (let i = Math.min(lit, side.lit); i < Math.max(lit, side.lit); i++) cells[i]?.classList.toggle("on", i < lit);
       side.lit = lit;
-      if (!peak) return;
       side.hold = peakHold(side.hold.peak, side.hold.heldMs, level, dt);
       const peakCell = side.hold.peak > level ? cell(side.hold.peak) - 1 : -1;
       if (peakCell === side.peakCell) return;
@@ -62,10 +63,29 @@ export function Meter({ bus, source, className, title, orientation = "horizontal
       draw(left.current, l, sides.left, dt);
       draw(right.current, r, sides.right, dt);
     });
-  }, [bus, kind, id, mix, peak]);
+  }, [bus, kind, id, mix]);
+
+  // The peak tooltip is only tracked while the pointer is over the meter, and written to the DOM.
+  const startHover = (): void => {
+    stopHover.current?.();
+    let shown = "";
+    stopHover.current = subscribePeak(bus, meterKey(kind, id, mix), (level) => {
+      const text = peakTitle(title, level);
+      if (text !== shown && root.current) {
+        root.current.title = text;
+        shown = text;
+      }
+    });
+  };
+  const endHover = (): void => {
+    stopHover.current?.();
+    stopHover.current = null;
+    if (root.current) root.current.title = title ?? "";
+  };
+  useEffect(() => () => stopHover.current?.(), []);
 
   return (
-    <div className={className ? `meter ${className}` : "meter"} data-orientation={orientation} title={title} aria-hidden="true">
+    <div ref={root} className={className ? `meter ${className}` : "meter"} data-orientation={orientation} title={title} onPointerEnter={startHover} onPointerLeave={endHover} aria-hidden="true">
       <MeterChannel channelRef={left} />
       <MeterChannel channelRef={right} />
     </div>
