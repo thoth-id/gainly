@@ -188,6 +188,15 @@ span.mx-name-btn {
   width: 100%;
 }
 
+.mx-control.mx-meter-line {
+  flex: none;
+}
+
+.mx-meter-line > .mx-meter {
+  flex: 1 1 0;
+  min-width: 0;
+}
+
 .mx-row[data-off="true"] .mx-channel .mx-meter {
   opacity: 0.45;
 }
@@ -341,7 +350,7 @@ span.mx-name-btn {
   gap: 8px 12px;
 }
 
-.matrix-page[data-layout="stacked"] .mx-level > :not(.mx-mix):not(.mx-line) {
+.matrix-page[data-layout="stacked"] .mx-level > :not(.mx-mix) {
   grid-column: 2;
 }
 
