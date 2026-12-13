@@ -1,5 +1,7 @@
 //! The mic gates of talk, push-to-talk and privacy in the audio runtime, against the fake platform.
 
+use model::TalkTarget;
+
 use super::*;
 
 fn mic_gain(rig: &Rig, mix: audio::params::Mix) -> (f32, f32) {
@@ -8,7 +10,7 @@ fn mic_gain(rig: &Rig, mix: audio::params::Mix) -> (f32, f32) {
 }
 
 fn talk(open: &[MixId], close: &[MixId]) -> Command {
-    Command::Talk { open: open.to_vec(), close: close.to_vec(), latched: false }
+    Command::Talk { open: open.to_vec(), close: close.to_vec(), latched: false, target: None }
 }
 
 #[test]
@@ -17,7 +19,7 @@ fn push_to_talk_silences_the_mic_send_but_keeps_the_mic_open_for_the_call() {
 
     let mut rig = quiet_mic_rig(CAPTURE_HOLD);
     set_in_use(&rig, &chat_uid(&rig), true);
-    rig.run(Command::SetPushToTalk { mix: MixId::Chat, enabled: true });
+    rig.run(Command::SetPushToTalk { mix: MixId::Chat, enabled: true, channel: None });
     assert!(mic_open(&rig), "the mic is open before the key is pressed");
     assert_eq!(rig.state.mic.reasons, [CaptureReason::Chat]);
     assert_eq!(mic_gain(&rig, Mix::Chat), (0.0, 0.0), "the send is silent, so is its meter");
@@ -27,8 +29,8 @@ fn push_to_talk_silences_the_mic_send_but_keeps_the_mic_open_for_the_call() {
     assert!(mic_gain(&rig, Mix::Chat).0 > 0.0 && mic_gain(&rig, Mix::Chat).1 > 0.0);
     rig.run(Command::StopTalk);
     assert!(mic_gain(&rig, Mix::Chat).0 > 0.0, "held open for the release");
-    rig.state.talk.held.clear();
-    rig.run(Command::SetPushToTalk { mix: MixId::Chat, enabled: true });
+    rig.state.talk.clear_held();
+    rig.run(Command::SetPushToTalk { mix: MixId::Chat, enabled: true, channel: None });
     assert_eq!(mic_gain(&rig, Mix::Chat), (0.0, 0.0));
 }
 
@@ -36,7 +38,7 @@ fn push_to_talk_silences_the_mic_send_but_keeps_the_mic_open_for_the_call() {
 fn a_stored_mute_does_not_open_the_mic_for_push_to_talk() {
     let mut rig = quiet_mic_rig(Duration::ZERO);
     set_in_use(&rig, &chat_uid(&rig), true);
-    rig.run(Command::SetPushToTalk { mix: MixId::Chat, enabled: true });
+    rig.run(Command::SetPushToTalk { mix: MixId::Chat, enabled: true, channel: None });
     assert!(mic_open(&rig));
     rig.run(Command::SetMute { channel: "mic".into(), mix: MixId::Chat, muted: true });
     assert!(rig.state.mic.reasons.is_empty());
@@ -56,6 +58,64 @@ fn an_open_talk_plays_a_muted_send_and_opens_the_mic() {
     assert!(mic_gain(&rig, Mix::Chat).0 > 0.0);
     rig.run(talk(&[], &[MixId::Chat]));
     assert_eq!(mic_gain(&rig, Mix::Chat).0, 0.0);
+}
+
+fn system_gain(rig: &Rig, mix: audio::params::Mix) -> (f32, f32) {
+    let params = &rig.runtime.shared().expect("engine").params;
+    (params.target(1, mix), params.send_gains(1)[mix as usize])
+}
+
+#[test]
+fn push_to_talk_on_another_channel_silences_only_that_send_and_a_talk_opens_it() {
+    use audio::params::Mix;
+
+    let mut rig = devices_rig();
+    assert!(system_gain(&rig, Mix::Stream).0 > 0.0);
+    rig.run(Command::SetPushToTalk { mix: MixId::Stream, enabled: true, channel: Some("system".into()) });
+    assert_eq!(system_gain(&rig, Mix::Stream), (0.0, 0.0));
+    assert!(mic_gain(&rig, Mix::Stream).0 > 0.0, "the mic is not affected");
+    assert_eq!(rig.runtime.shared().unwrap().params.ramps()[1], [720; 3], "the send ramps like the mic");
+
+    rig.run(Command::Talk { open: vec![MixId::Stream], close: vec![], latched: false, target: None });
+    assert_eq!(system_gain(&rig, Mix::Stream).0, 0.0, "a talk for the mic leaves it alone");
+    rig.run(Command::Talk { open: vec![MixId::Stream], close: vec![], latched: false, target: Some(TalkTarget::Channel("system".into())) });
+    assert!(system_gain(&rig, Mix::Stream).0 > 0.0 && system_gain(&rig, Mix::Stream).1 > 0.0);
+    rig.run(Command::StopTalk);
+    assert!(system_gain(&rig, Mix::Stream).0 > 0.0, "held open for the release");
+    rig.state.talk.clear_held();
+    rig.run(Command::SetPushToTalk { mix: MixId::Stream, enabled: true, channel: Some("system".into()) });
+    assert_eq!(system_gain(&rig, Mix::Stream), (0.0, 0.0));
+}
+
+#[test]
+fn a_push_to_talk_send_keeps_its_ramp_through_the_release_hold() {
+    let mut rig = devices_rig();
+    let ramps = |rig: &Rig| rig.runtime.shared().unwrap().params.ramps()[1];
+    assert_eq!(ramps(&rig), [0; 3]);
+    rig.run(Command::SetPushToTalk { mix: MixId::Stream, enabled: true, channel: Some("system".into()) });
+    assert_eq!(ramps(&rig), [720; 3]);
+    rig.run(Command::Talk { open: vec![MixId::Stream], close: vec![], latched: false, target: Some(TalkTarget::Channel("system".into())) });
+    rig.run(Command::StopTalk);
+    assert_eq!(ramps(&rig), [720; 3]);
+    rig.state.talk.clear_held();
+    rig.run(Command::SetMute { channel: "system".into(), mix: MixId::Stream, muted: false });
+    assert_eq!(ramps(&rig), [720; 3], "still push-to-talk, so still ramped");
+}
+
+#[test]
+fn a_talk_for_all_push_to_talk_channels_opens_the_mic_and_every_channel_that_has_it() {
+    use audio::params::Mix;
+
+    let mut rig = devices_rig();
+    rig.run(Command::SetPushToTalk { mix: MixId::Stream, enabled: true, channel: Some("system".into()) });
+    rig.run(Command::SetPushToTalk { mix: MixId::Stream, enabled: true, channel: None });
+    assert_eq!((system_gain(&rig, Mix::Stream).0, mic_gain(&rig, Mix::Stream).0), (0.0, 0.0));
+    rig.run(Command::Talk { open: vec![MixId::Stream], close: vec![], latched: false, target: Some(TalkTarget::AllPushToTalk) });
+    assert!(system_gain(&rig, Mix::Stream).0 > 0.0 && mic_gain(&rig, Mix::Stream).0 > 0.0);
+    rig.run(Command::Talk { open: vec![], close: vec![MixId::Personal], latched: false, target: Some(TalkTarget::AllPushToTalk) });
+    assert_eq!(system_gain(&rig, Mix::Personal).0, 0.0);
+    assert_eq!(mic_gain(&rig, Mix::Personal).0, 0.0);
+    assert!(system_gain(&rig, Mix::Chat).0 == 0.0, "system is muted into chat by default");
 }
 
 #[test]

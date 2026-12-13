@@ -72,7 +72,7 @@ export async function renderTalkKey(action: KeyTarget, view: TalkKeyView, last: 
 		await action.setTitle("");
 		return;
 	}
-	await action.setImage(statusImage("offline"));
+	await action.setImage(statusImage(view.kind === "offline" ? "offline" : view.label));
 	await action.setTitle("");
 }
 

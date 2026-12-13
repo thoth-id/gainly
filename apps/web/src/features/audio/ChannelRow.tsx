@@ -9,7 +9,7 @@ import { reorderMenuItems } from "../../shared/reorderLogic.ts";
 import { appsRow, channelSubtitle } from "./matrixLogic.ts";
 import { CHANNEL_ICON, MIX_META } from "../../shared/mixMeta.ts";
 import { displayName, findDevice } from "../devices/devicesLogic.ts";
-import { volumePercent, type Channel } from "@app/client";
+import { volumePercent, type Channel, type MixId } from "@app/client";
 import { acceptsApps, type AppItem } from "./routing.ts";
 import type { GripProps, ItemAttrs } from "../../shared/hooks/useReorder.ts";
 import { AppIcon } from "../../shared/ui/AppIcon.tsx";
@@ -18,12 +18,14 @@ import { ConfirmDialog } from "../../shared/ui/Dialog.tsx";
 import { EditDialog } from "../../shared/ui/EditDialog.tsx";
 import { LevelCell } from "./LevelCell.tsx";
 import { Menu, type MenuItem } from "../../shared/ui/Menu.tsx";
+import { Glyph } from "../../shared/ui/IconMark.tsx";
 import { Meter } from "../../shared/ui/Meter.tsx";
 import { ReorderGrip } from "../../shared/ui/ReorderGrip.tsx";
 import { addMenuItems, ChainNotice, EffectRows } from "../effects/EffectRows.tsx";
 import { useChainDrop } from "../effects/EffectDrag.tsx";
 import { addCommand, EFFECT_INFO } from "../effects/effectsLogic.ts";
-import { PushToTalk, TalkStatus } from "../talk/TalkControls.tsx";
+import { ChannelOnAir, TalkStatus } from "../talk/TalkControls.tsx";
+import { isPushToTalk, pushToTalkAnnouncement, pushToTalkCommand, pushToTalkIconLabel, pushToTalkIconTitle, pushToTalkOnAir, sendItems, sendMenuItems } from "../talk/talkLogic.ts";
 import { Tile } from "../../shared/ui/Tile.tsx";
 import { Toggle } from "../../shared/ui/Toggle.tsx";
 
@@ -69,12 +71,25 @@ export function ChannelRow({ channel, index, count, controls, layout, apps, item
   const [dialog, setDialog] = useState<"remove" | null>(null);
 
   const fixed = channel.kind === "system" || channel.kind === "alerts" || channel.kind === "soundboard";
+  const sendActions = {
+    onPushToTalk: (mix: MixId, enabled: boolean) => {
+      void send(pushToTalkCommand(channel, mix, enabled));
+      announce(pushToTalkAnnouncement(channel, MIX_META[mix].label, enabled));
+    },
+    onMute: (mix: MixId, muted: boolean) => void send({ type: "setMute", channel: channel.id, mix, muted }),
+  };
+  const sendMenu = sendMenuItems(channel, state.mixes, {
+    ...sendActions,
+    label: (mix) => MIX_META[mix].label,
+    mark: (mix) => <Glyph glyph={mix.appearance.icon ?? MIX_META[mix.id].icon} size={16} />,
+  });
   const menu: MenuItem[] = [
     ...(fixed ? [] : [{ label: "Edit", icon: "edit" as const, onSelect: () => onEdit(true) }]),
     ...addMenuItems(state.channels, channel.id, (kind) => {
       void send(addCommand(channel.id, kind));
       announce(`${EFFECT_INFO[kind].label} added to ${channel.name}`);
     }),
+    ...(sendMenu.length > 0 ? [{ kind: "separator" as const }, ...sendMenu] : []),
     { kind: "separator" },
     ...reorderMenuItems(index > 0 ? index - 1 : null, index < count - 1 ? index + 1 : null, (to) => void send({ type: "moveChannel", channel: channel.id, index: to })),
   ];
@@ -89,6 +104,7 @@ export function ChannelRow({ channel, index, count, controls, layout, apps, item
   const subtitle = channelSubtitle(channel.kind, { micDevice: micDevice && displayName(micDevice), sounds: state.sounds.length });
   const glyph = channel.appearance.icon ?? CHANNEL_ICON[channel.kind];
   const edit = (): void => onEdit(true);
+  const onAir = (mix: MixId): boolean => pushToTalkOnAir(state, channel.id, mix);
 
   const badge = micOff ? (
     <CaptureBadge state="off" title={micStatusTitle(state.mic)} />
@@ -133,7 +149,7 @@ export function ChannelRow({ channel, index, count, controls, layout, apps, item
             {badge}
           </div>
           <ChainNotice channelId={channel.id} />
-          {mic && <TalkStatus state={state} />}
+          {mic ? <TalkStatus state={state} micId={channel.id} /> : <ChannelOnAir state={state} channel={channel} />}
         </div>
         {layout === "stacked" && <EffectRows channel={channel} controls={controls} inline />}
         {state.mixes.map((mix) => {
@@ -166,9 +182,21 @@ export function ChannelRow({ channel, index, count, controls, layout, apps, item
                 onChange: (on) => void send({ type: "setMute", channel: channel.id, mix: mix.id, muted: !on }),
               }}
               onVolume={(volume) => void send({ type: "setVolume", channel: channel.id, mix: mix.id, volume })}
-            >
-              {mic && <PushToTalk state={state} mix={mix.id} />}
-            </LevelCell>
+              menu={{ label: `Options for ${channel.name} to ${label}`, items: sendItems(channel, mix.id, sendActions) }}
+              pushToTalk={
+                isPushToTalk(channel, mix.id)
+                  ? {
+                      label: pushToTalkIconLabel(channel, label, onAir(mix.id)),
+                      title: pushToTalkIconTitle(channel, label, onAir(mix.id)),
+                      onAir: onAir(mix.id),
+                      onClick: () => {
+                        void send(pushToTalkCommand(channel, mix.id, false));
+                        announce(pushToTalkAnnouncement(channel, label, false));
+                      },
+                    }
+                  : undefined
+              }
+            />
           );
         })}
         {editing && !fixed && (

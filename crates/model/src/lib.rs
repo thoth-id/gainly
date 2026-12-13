@@ -39,7 +39,7 @@ pub use state::{
     AppOverride, BluetoothBattery, BluetoothInfo, CaptureReason, CaptureStatus, Channel, ChannelKind, Device, DeviceCreator, DeviceDirection, DeviceInfo, DeviceSide, Devices, EngineStatus, Listen, MIC_CHANNEL_ID, MicStatus, Mix, MixId, OwnDevice,
     RunningApp, Selection, Send, Sends, State,
 };
-pub use talk::{ActiveTalk, Privacy, Talk};
+pub use talk::{ActiveTalk, Privacy, Talk, TalkTarget};
 pub use video::{
     BUILTIN_BRB_IMAGE_ID, Canvas, CameraSettings, ColorSettings, Crop, DisplayInfo, DisplaySettings, Fit, ImageInfo,
     ImageSettings, Layer, MAX_IMAGES, NewSource, OutputWindow, Permission, Permissions, Rect, Scene, Source, SourceKind,

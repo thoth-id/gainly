@@ -1,39 +1,12 @@
 import type { ReactNode } from "react";
-import { useAnnounce } from "../../shared/announce.tsx";
-import { useCore } from "../../core/core.tsx";
-import { MIX_META } from "../../shared/mixMeta.ts";
-import type { MixId, State } from "@app/client";
-import { isPushToTalk, pushToTalkAnnouncement, pushToTalkCommand, pushToTalkTitle, talkBadge, talkBadgeTitle, talkStatus } from "./talkLogic.ts";
+import type { Channel, State } from "@app/client";
+import { hasPushToTalk, isOnAir, onAirAnnouncement, talkBadge, talkBadgeTitle, talkStatus } from "./talkLogic.ts";
 import { Badge } from "../../shared/ui/Badge.tsx";
-import { Toggle } from "../../shared/ui/Toggle.tsx";
 
-/** Push-to-talk in one mix (ADR-0030): the mic is silent there unless a Talk key opens it. Sits in the Mic row, under that mix's send. */
-export function PushToTalk({ state, mix }: { state: State; mix: MixId }): ReactNode {
-  const { online, send } = useCore();
-  const announce = useAnnounce();
-  const on = isPushToTalk(state.talk, mix);
-  const label = MIX_META[mix].label;
-  return (
-    <Toggle
-      icon="mic"
-      pressed={on}
-      disabled={!online}
-      data-mix={mix}
-      aria-label={`Push to talk in ${label}`}
-      title={pushToTalkTitle(label, on)}
-      onChange={() => {
-        void send(pushToTalkCommand(state.talk, mix));
-        announce(pushToTalkAnnouncement(label, !on));
-      }}
-    >
-      Push to talk
-    </Toggle>
-  );
-}
-
-/** The status of the Talk keys: on air, or speech that nobody hears. The live region stays in place while it is empty. */
-export function TalkStatus({ state }: { state: State }): ReactNode {
-  const status = talkStatus(state.talk);
+/** The status of the Talk keys in the Mic row: the Mic on air, or speech that nobody hears. It is the one live region of the talk: a talk on other channels is announced here as text and the push-to-talk icons of their cells show it. */
+export function TalkStatus({ state, micId }: { state: State; micId: string }): ReactNode {
+  const status = talkStatus(state.talk, isOnAir(state, micId));
+  const elsewhere = status === "mutedSpeech" ? "" : onAirAnnouncement(state);
   return (
     <span role="status" data-talk={status}>
       {status !== "idle" && (
@@ -41,6 +14,19 @@ export function TalkStatus({ state }: { state: State }): ReactNode {
           {talkBadge(status)}
         </Badge>
       )}
+      {elsewhere !== "" && <span className="sr-only">{elsewhere}</span>}
+    </span>
+  );
+}
+
+/** The on-air badge on the row of a channel that has no push-to-talk icon to show it, such as one named by a single-channel talk. Visual only: TalkStatus announces the talk. */
+export function ChannelOnAir({ state, channel }: { state: State; channel: Channel }): ReactNode {
+  if (!isOnAir(state, channel.id) || hasPushToTalk(channel)) return null;
+  return (
+    <span aria-hidden="true" data-talk="onAir">
+      <Badge tone="success" dot title={talkBadgeTitle("onAir")}>
+        {talkBadge("onAir")}
+      </Badge>
     </span>
   );
 }

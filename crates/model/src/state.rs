@@ -11,7 +11,7 @@ use crate::media::MediaPause;
 use crate::discord::Discord;
 use crate::now_playing::NowPlaying;
 use crate::sound::Sound;
-use crate::talk::{Privacy, Talk};
+use crate::talk::{Privacy, Talk, TalkTarget};
 use crate::video::{VideoRuntime, VideoState};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize, TS)]
@@ -77,6 +77,9 @@ impl ChannelKind {
 pub struct Send {
     pub volume: f32,
     pub muted: bool,
+    /// Silent unless a talk opens it (ADR-0043). Missing in files saved before version 12.
+    #[serde(default)]
+    pub push_to_talk: bool,
 }
 
 /// One `Send` per mix, keyed by mix id on the wire.
@@ -107,9 +110,15 @@ impl Sends {
     }
 }
 
+impl Sends {
+    pub fn has_push_to_talk(&self) -> bool {
+        self.personal.push_to_talk || self.chat.push_to_talk || self.stream.push_to_talk
+    }
+}
+
 impl Default for Sends {
     fn default() -> Sends {
-        let open = Send { volume: 1.0, muted: false };
+        let open = Send { volume: 1.0, muted: false, push_to_talk: false };
         Sends { personal: open, chat: open, stream: open }
     }
 }
@@ -508,7 +517,7 @@ impl State {
         self.privacy.enabled = enabled;
         if enabled {
             self.talk.stops();
-            self.talk.held.clear();
+            self.talk.clear_held();
             self.privacy.restore_scene = Some(self.video.active_scene_id.clone());
             if let Some(id) = self.privacy.scene_id.clone().filter(|id| self.video.scenes.iter().any(|s| &s.id == id)) {
                 self.video.active_scene_id = id;
@@ -518,18 +527,42 @@ impl State {
         }
     }
 
-    /// Whether the mic is silent in the mix, given the talk, Privacy, push-to-talk and the stored
-    /// mute of its send. The order is the one of ADR-0030: Privacy wins, then a close, then an
-    /// open, then push-to-talk, then the stored mute.
-    pub fn mic_silent_in(&self, mix: MixId) -> bool {
-        if self.privacy.enabled || self.talk.closes(mix) {
+    /// Whether the channel is on the target of the talk in progress or being held.
+    pub fn talk_reaches(&self, channel: &Channel) -> bool {
+        match self.talk.target() {
+            Some(TalkTarget::Channel(id)) => *id == channel.id,
+            Some(TalkTarget::AllPushToTalk) => channel.kind == ChannelKind::Mic || channel.sends.has_push_to_talk(),
+            None => false,
+        }
+    }
+
+    /// Whether the channel's send into the mix is silent, given Privacy, the talk, push-to-talk
+    /// and the stored mute. The order is the one of ADR-0043: Privacy (Mic only) wins, then a
+    /// close, then an open, then push-to-talk, then the stored mute.
+    pub fn send_silent(&self, channel: &Channel, mix: MixId) -> bool {
+        if self.privacy.enabled && channel.kind == ChannelKind::Mic {
             return true;
         }
-        if self.talk.opens(mix) {
-            return false;
+        if self.talk_reaches(channel) {
+            if self.talk.closes(mix) {
+                return true;
+            }
+            if self.talk.opens(mix) {
+                return false;
+            }
         }
-        let stored = self.channels.iter().find(|c| c.kind == ChannelKind::Mic).is_some_and(|c| c.sends.get(mix).muted);
-        self.talk.push_to_talk.contains(&mix) || stored
+        let send = channel.sends.get(mix);
+        send.push_to_talk || send.muted
+    }
+
+    /// Whether the talk in progress or being held reaches the Mic channel.
+    pub fn talk_reaches_mic(&self) -> bool {
+        self.channels.iter().find(|c| c.kind == ChannelKind::Mic).is_some_and(|mic| self.talk_reaches(mic))
+    }
+
+    /// `send_silent` for the Mic channel.
+    pub fn mic_silent_in(&self, mix: MixId) -> bool {
+        self.channels.iter().find(|c| c.kind == ChannelKind::Mic).is_some_and(|mic| self.send_silent(mic, mix))
     }
 
     pub(crate) fn default_alerts_channel() -> Channel {

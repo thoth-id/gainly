@@ -100,7 +100,7 @@ Sizes are tokens in `tokens.css`. Stylesheets never use a literal font size (`si
 - A 248px sidebar on `surface` and the page on its right. Below 720px the sidebar becomes a block above the page.
 - Top: brand row (logo mark, product name) and a settings gear that opens a popover: theme (System, Light, Dark), Developer mode switch and a Keyboard shortcuts button.
 - Nav: Audio, Flow, Soundboard, Video, Devices, Now playing, each with a `g-kbd` key 1 to 6. The current one is on `surface-pressed`, weight 600, `aria-current="page"`.
-- Bottom, Mic block: capture badge (Live, Idle, Off, On air, You're muted), mic meter, and joined Talk and Privacy toggles. Talk latches a talk on the push-to-talk mixes; pressing it again ends it; it is disabled with a reason when no mix is push-to-talk. Privacy shows `Privacy` and an eye-off icon while on, in the danger style, so state never relies on color.
+- Bottom, Mic block: capture badge (Live, Idle, Off, On air, You're muted), mic meter, and joined Talk and Privacy toggles. Talk latches a talk of the Mic on its push-to-talk mixes; pressing it again ends it; it is disabled with a reason when no mix is push-to-talk. Privacy shows `Privacy` and an eye-off icon while on, in the danger style, so state never relies on color.
 - Bottom, Engine block: status badge, facts, connection status.
 - Offline and error messages are Grid alerts at the top of the page.
 
@@ -135,7 +135,7 @@ The Grid shell: scrim, `line-strong` border, `shadow-pop`, a header with a `g-h3
 
 ### Menus
 
-`g-menu`: 32px items, a 16px icon, a mono hint on the right (`Dev` on dev items), 1px separators, disabled items in `ink-subtle`, danger items last. Arrow keys move, Enter selects, Escape closes and returns focus.
+`g-menu`: 32px items, a 16px icon, a mono hint on the right (`Dev` on dev items), 1px separators, group headings (`role="group"`, not focusable, arrow keys skip them) and checkable items (`menuitemcheckbox`, a check on the right while on), a scroll when taller than the window, disabled items in `ink-subtle`, danger items last. Arrow keys move, Enter selects, Escape closes and returns focus.
 
 ### Context menus
 
@@ -219,7 +219,7 @@ ADR-0026. A button in the Audio header and on Now playing (`X`): `Pause media` w
 
 ### Talk and Privacy
 
-ADR-0030. Push to talk is a toggle per visible mix under the Mic row in Audio (mix icon and name, `aria-pressed`). The Mic row shows `On air` (success) while a Talk key runs or `You're muted` (danger) while the mic hears speech nobody gets; the second wins. The badge is `role="status"`. Talk and Privacy (`B`) sit in the sidebar Mic block. There is no hold-to-talk and no Talk modes panel in the web UI; Talk is a Stream Deck key.
+ADR-0030, ADR-0043. Push to talk is set from the channel's options menu (the kebab and the right-click menu, fixed channels included): for each visible mix a group headed by the mix icon and name, with two checkable items, `Push to talk` and `Mute` (the same stored mute as the cell's toggle). A send that has it shows a small mic icon button left of its mute toggle, on the fader line; the cell has no icon otherwise. Each channel send cell also has a kebab after the mute toggle (and a right-click on the cell) with the two checkable items of that send, `Push to talk` and `Mute`; mix master cells and hidden mixes have none. Clicking the icon turns push-to-talk off for that send (`Push to talk for <channel> in <mix>, on. Turn off`; the Mic's label drops `for <channel>`). While a talk reaches that channel and opens that mix, the icon turns success-colored and its title says `On air`. The Mic row shows `On air` (success) while a talk reaches the Mic or `You're muted` (danger) while the mic hears speech nobody gets; the second wins. A talk that targets other channels shows on their cell icons, and as a visual `On air` badge on the channel row only when the channel has no push-to-talk (`aria-hidden`); the Mic row's `role="status"` stays the one live region and announces them as text ("On air: Music"). Talk and Privacy (`B`) sit in the sidebar Mic block and act on the Mic. There is no hold-to-talk and no Talk modes panel in the web UI; Talk is a Stream Deck key, which can target one channel or all push-to-talk channels.
 
 ### Noise suppression
 

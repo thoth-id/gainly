@@ -9,8 +9,8 @@ export function TalkToggle(): ReactNode {
   const announce = useAnnounce();
   const { talk } = state;
   const reasonId = useId();
-  const command = talkToggleCommand(talk);
-  const title = talkToggleTitle(talk);
+  const command = talkToggleCommand(state);
+  const title = talkToggleTitle(state);
   const unavailable = !online || command === null;
   return (
     <>

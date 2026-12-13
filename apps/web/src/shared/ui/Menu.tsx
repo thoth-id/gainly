@@ -4,8 +4,10 @@ import { createPortal } from "react-dom";
 import { anchoredPosition, isContextKey, isTextEditable, pointerPosition, type Place, type Point, type Size } from "../menuLogic.ts";
 
 export type MenuItem =
-  | { kind?: "item"; label: string; icon?: IconName; /** Drawn instead of `icon`. */ mark?: ReactNode; /** Mono text on the right, such as a shortcut or "Dev". */ hint?: string; onSelect: () => void; disabled?: boolean; danger?: boolean }
-  | { kind: "separator" };
+  | { kind?: "item"; label: string; icon?: IconName; /** Drawn instead of `icon`. */ mark?: ReactNode; /** Mono text on the right, such as a shortcut or "Dev". */ hint?: string; onSelect: () => void; disabled?: boolean; danger?: boolean; /** A checkable item: the menu announces it as a checkbox and draws a check while it is on. */ checked?: boolean }
+  | { kind: "separator" }
+  /** A label for the items that follow, up to the next separator or heading. They are grouped under it for assistive technology. */
+  | { kind: "heading"; label: string; mark?: ReactNode };
 
 interface MenuProps {
   label: string;
@@ -76,6 +78,61 @@ interface PopupProps {
   ignore?: RefObject<HTMLElement | null>;
 }
 
+type Entry = Extract<MenuItem, { onSelect: () => void }>;
+type Heading = Extract<MenuItem, { kind: "heading" }>;
+type Section = { kind: "separator" } | { kind: "items"; heading: Heading | null; items: Entry[] };
+
+// Items after a heading, up to the next separator or heading, form one group.
+function sections(items: readonly MenuItem[]): Section[] {
+  const out: Section[] = [];
+  let current: Extract<Section, { kind: "items" }> | null = null;
+  for (const item of items) {
+    if (item.kind === "separator") {
+      out.push({ kind: "separator" });
+      current = null;
+    } else if (item.kind === "heading") {
+      if (out.length > 0 && out[out.length - 1]?.kind !== "separator") out.push({ kind: "separator" });
+      current = { kind: "items", heading: item, items: [] };
+      out.push(current);
+    } else {
+      if (!current) {
+        current = { kind: "items", heading: null, items: [] };
+        out.push(current);
+      }
+      current.items.push(item);
+    }
+  }
+  return out;
+}
+
+function renderItem(item: Entry, key: string, hasLead: boolean, onClose: (returnFocus: boolean) => void): ReactNode {
+  return (
+    <button
+      key={key}
+      type="button"
+      role={item.checked === undefined ? "menuitem" : "menuitemcheckbox"}
+      aria-checked={item.checked}
+      tabIndex={-1}
+      aria-disabled={item.disabled || undefined}
+      className={`g-menu-item${item.danger ? " is-danger" : ""}`}
+      onClick={() => {
+        if (item.disabled) return;
+        onClose(true);
+        item.onSelect();
+      }}
+    >
+      {item.mark ?? (item.icon ? <Icon name={item.icon} /> : hasLead && <span className="menu-lead" aria-hidden="true" />)}
+      <span className="g-menu-text">{item.label}</span>
+      {item.hint && <span className="g-menu-kbd">{item.hint}</span>}
+      {item.checked !== undefined && (
+        <span className="g-check-box" aria-hidden="true">
+          <Icon name="check" size={12} className="g-check-mark" />
+        </span>
+      )}
+    </button>
+  );
+}
+
 function MenuPopup({ label, items, place, onClose, ignore }: PopupProps): ReactNode {
   const [pos, setPos] = useState<Place | null>(null);
   const menu = useRef<HTMLDivElement>(null);
@@ -90,7 +147,7 @@ function MenuPopup({ label, items, place, onClose, ignore }: PopupProps): ReactN
   // Focus moves in only once the menu is placed: hidden elements cannot take focus.
   const placed = pos !== null;
   useEffect(() => {
-    if (placed) menu.current?.querySelector<HTMLElement>("[role=menuitem]")?.focus();
+    if (placed) menu.current?.querySelector<HTMLElement>("[role^=menuitem]")?.focus();
   }, [placed]);
 
   useEffect(() => {
@@ -111,7 +168,7 @@ function MenuPopup({ label, items, place, onClose, ignore }: PopupProps): ReactN
   }, [onClose, ignore]);
 
   const onMenuKeyDown = (e: KeyboardEvent<HTMLDivElement>): void => {
-    const els = [...(menu.current?.querySelectorAll<HTMLElement>("[role=menuitem]") ?? [])];
+    const els = [...(menu.current?.querySelectorAll<HTMLElement>("[role^=menuitem]") ?? [])];
     const index = els.indexOf(document.activeElement as HTMLElement);
     const focus = (i: number): void => els[(i + els.length) % els.length]?.focus();
     switch (e.key) {
@@ -142,32 +199,25 @@ function MenuPopup({ label, items, place, onClose, ignore }: PopupProps): ReactN
     }
   };
 
-  const hasLead = items.some((item) => item.kind !== "separator" && (item.icon !== undefined || item.mark !== undefined));
+  const hasLead = items.some((item) => item.kind !== "separator" && item.kind !== "heading" && (item.icon !== undefined || item.mark !== undefined));
 
   return createPortal(
     <div ref={menu} id={menuId} role="menu" aria-label={label} className="g-menu menu-pop" style={pos ?? { left: 0, top: 0, visibility: "hidden" }} onKeyDown={onMenuKeyDown}>
-      {items.map((item, i) => {
-        if (item.kind === "separator") return <div key={i} role="separator" className="g-menu-sep" />;
-        return (
-          <button
-            key={i}
-            type="button"
-            role="menuitem"
-            tabIndex={-1}
-            aria-disabled={item.disabled || undefined}
-            className={`g-menu-item${item.danger ? " is-danger" : ""}`}
-            onClick={() => {
-              if (item.disabled) return;
-              onClose(true);
-              item.onSelect();
-            }}
-          >
-            {item.mark ?? (item.icon ? <Icon name={item.icon} /> : hasLead && <span className="menu-lead" aria-hidden="true" />)}
-            <span className="g-menu-text">{item.label}</span>
-            {item.hint && <span className="g-menu-kbd">{item.hint}</span>}
-          </button>
-        );
-      })}
+      {sections(items).map((section, i) =>
+        section.kind === "separator" ? (
+          <div key={i} role="separator" className="g-menu-sep" />
+        ) : section.heading ? (
+          <div key={i} role="group" aria-labelledby={`${menuId}-${i}`}>
+            <div id={`${menuId}-${i}`} className="g-menu-label menu-label">
+              {section.heading.mark}
+              {section.heading.label}
+            </div>
+            {section.items.map((item, j) => renderItem(item, `${i}-${j}`, hasLead, onClose))}
+          </div>
+        ) : (
+          section.items.map((item, j) => renderItem(item, `${i}-${j}`, hasLead, onClose))
+        ),
+      )}
     </div>,
     menuHost(),
   );

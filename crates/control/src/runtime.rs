@@ -351,21 +351,22 @@ impl AudioRuntime {
         let ramp_frames = (rate * TALK_RAMP.as_secs_f64()).round() as u32;
         for channel in &state.channels {
             let Some(slot) = self.slots.get(&channel.id) else { continue };
-            let is_mic = channel.kind == ChannelKind::Mic;
+            // Talk and push-to-talk ramp the send (ADR-0043), so a channel they can reach gets the short ramp.
+            let ramps = channel.kind == ChannelKind::Mic || channel.sends.has_push_to_talk() || state.talk_reaches(channel);
             for mix in &state.mixes {
                 let send = channel.sends.get(mix.id);
-                // Talk and Privacy only touch the mic (ADR-0030). An open plays even when the send is muted.
-                let send_muted = if is_mic { state.mic_silent_in(mix.id) } else { send.muted };
+                let send_muted = state.send_silent(channel, mix.id);
                 let silent = send_muted || mix.muted;
                 // The device volume is the Personal master, so it is not applied here as well.
                 let master = if device_volume && mix.id == MixId::Personal { 1.0 } else { volume_to_gain(mix.volume) };
                 let gain = if silent { 0.0 } else { volume_to_gain(send.volume) * master };
+                // The ramp goes first: the engine must not see the new target with the old ramp.
+                if ramps {
+                    params.set_ramp_frames(*slot, audio_mix(mix.id), ramp_frames);
+                }
                 params.set_target(*slot, audio_mix(mix.id), gain);
                 let send_gain = if send_muted { 0.0 } else { volume_to_gain(send.volume) };
                 params.set_send_gain(*slot, audio_mix(mix.id), send_gain);
-                if is_mic {
-                    params.set_ramp_frames(*slot, audio_mix(mix.id), ramp_frames);
-                }
             }
         }
         for (mix, gain) in Self::monitor_gains(state, device_volume) {
@@ -460,11 +461,11 @@ impl AudioRuntime {
     /// What could make the channel audible, from its sends. A send counts when it is not muted,
     /// has volume and its mix is audible. Only the Mic has a manual switch.
     fn wish(state: &State, channel: &Channel) -> Wish {
-        // Push-to-talk, Privacy and a talk's close do not count: the mic is open before the key
-        // is pressed. An open talk lets a muted send through, so it wants the mic too.
+        // Push-to-talk, Privacy and a talk's close do not count: the source is open before the key
+        // is pressed. An open talk lets a muted send through, so it wants the source too.
         let on = |id: MixId| {
             let (send, mix) = (channel.sends.get(id), state.mix(id));
-            let muted = send.muted && !(channel.kind == ChannelKind::Mic && state.talk.opens(id));
+            let muted = send.muted && !(state.talk_reaches(channel) && state.talk.opens(id));
             !muted && send.volume > 0.0 && !mix.muted && mix.volume > 0.0
         };
         // Heard in the headphones: the listened mix's send is on and, for a mix heard in place

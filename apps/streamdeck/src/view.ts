@@ -1,4 +1,4 @@
-import { MIX_IDS, SILENCE_DB, clamp, dbToLevel, volumePercent, type Appearance, type Channel, type Command, type Listen, type Meters, type Mix, type MixId, type State, type VideoState, GLYPHS, type GlyphId, ICON_PATHS, type Discord, type DiscordDevice, type OwnDevice, type Effect } from "@app/client";
+import { MIX_IDS, SILENCE_DB, clamp, dbToLevel, volumePercent, type Appearance, type Channel, type Command, type Listen, type Meters, type Mix, type MixId, type State, type VideoState, GLYPHS, type GlyphId, ICON_PATHS, type Discord, type DiscordDevice, type OwnDevice, type Effect, type TalkTarget } from "@app/client";
 import { brand } from "./generated/brand.ts";
 
 const DIAL_STEP = 0.02;
@@ -427,7 +427,11 @@ function escapeXml(text: string): string {
 
 type TalkMode = "ptt-call" | "call-only" | "stream-only" | "cough" | "custom";
 
+// Value of the channel setting that targets the Mic and every channel with push-to-talk; an absent setting is the Mic.
+export const ALL_PUSH_TO_TALK = "allPushToTalk";
+
 export type TalkSettings = {
+	channel?: string;
 	mode?: TalkMode;
 	latch?: boolean;
 	open?: MixId[];
@@ -470,10 +474,37 @@ function sameMixes(a: readonly MixId[], b: readonly MixId[]): boolean {
 	return a.length === b.length && a.every((m) => b.includes(m));
 }
 
+function findMic(state: State): Channel | undefined {
+	return state.channels.find((c) => c.kind === "mic");
+}
+
+// The channels this key's talk reaches; undefined when the chosen channel is gone.
+function talkChannels(state: State, settings: TalkSettings): Channel[] | undefined {
+	const mic = findMic(state);
+	const own = mic ? [mic] : [];
+	if (settings.channel === undefined || settings.channel === mic?.id) return own;
+	if (settings.channel === ALL_PUSH_TO_TALK) {
+		return [...own, ...state.channels.filter((c) => c !== mic && MIX_IDS.some((mix) => c.sends[mix].pushToTalk))];
+	}
+	const channel = findChannel(state, settings.channel);
+	return channel && [channel];
+}
+
+// The target as the core reports it in talk.active.
+function talkTarget(state: State, settings: TalkSettings): TalkTarget {
+	if (settings.channel === ALL_PUSH_TO_TALK) return ALL_PUSH_TO_TALK;
+	return { channel: settings.channel ?? findMic(state)?.id ?? "mic" };
+}
+
+function sameTarget(a: TalkTarget, b: TalkTarget): boolean {
+	if (typeof a === "string" || typeof b === "string") return a === b;
+	return a.channel === b.channel;
+}
+
 function talkIsActive(state: State, settings: TalkSettings): boolean {
 	const active = state.talk.active;
 	const mixes = talkMixes(settings);
-	return active !== null && sameMixes(active.open, mixes.open) && sameMixes(active.close, mixes.close);
+	return active !== null && sameMixes(active.open, mixes.open) && sameMixes(active.close, mixes.close) && sameTarget(active.target, talkTarget(state, settings));
 }
 
 export function talkIsLatchedHere(state: State | null, settings: TalkSettings): boolean {
@@ -482,26 +513,38 @@ export function talkIsLatchedHere(state: State | null, settings: TalkSettings): 
 
 export function talkCommand(settings: TalkSettings, latched: boolean): Command {
 	const { open, close } = talkMixes(settings);
-	return { type: "talk", open, close, latched };
+	if (settings.channel === undefined) return { type: "talk", open, close, latched };
+	const target: TalkTarget = settings.channel === ALL_PUSH_TO_TALK ? ALL_PUSH_TO_TALK : { channel: settings.channel };
+	return { type: "talk", open, close, latched, target };
 }
 
-// At rest the mic is silent in every mix this key opens: stored mute, push-to-talk or Privacy.
-function silentAtRest(state: State, open: readonly MixId[]): boolean {
-	const mic = state.channels.find((c) => c.kind === "mic");
-	if (!mic || open.length === 0) return false;
-	return open.every((mix) => state.privacy.enabled || state.talk.pushToTalk.includes(mix) || mic.sends[mix].muted);
+// At rest every channel this key reaches is silent in every mix it opens: stored mute, push-to-talk or Privacy (Mic only).
+function silentAtRest(state: State, channels: readonly Channel[], open: readonly MixId[]): boolean {
+	if (channels.length === 0 || open.length === 0) return false;
+	return channels.every((c) => open.every((mix) => (c.kind === "mic" && state.privacy.enabled) || c.sends[mix].pushToTalk || c.sends[mix].muted));
 }
 
 export type TalkKeyView =
 	| { kind: "offline" }
+	| { kind: "missing"; label: string }
 	| { kind: "ready"; label: string; status: "onAir" | "silent" | "idle"; warn: boolean };
 
+function talkLabel(settings: TalkSettings, channels: readonly Channel[]): string {
+	if (settings.channel === ALL_PUSH_TO_TALK) return "All PTT";
+	const channel = channels[0];
+	if (channel && channel.kind !== "mic") return channel.name;
+	return TALK_LABEL[settings.mode ?? "ptt-call"];
+}
+
+// The muted-speech warning is the Mic's, so only a key that reaches the Mic blinks it.
 export function talkKeyView(state: State | null, settings: TalkSettings, blinkOn = false): TalkKeyView {
 	if (!state) return { kind: "offline" };
-	const label = TALK_LABEL[settings.mode ?? "ptt-call"];
-	const warn = state.talk.mutedSpeech && blinkOn;
+	const channels = talkChannels(state, settings);
+	if (!channels) return { kind: "missing", label: "Set channel" };
+	const label = talkLabel(settings, channels);
+	const warn = state.talk.mutedSpeech && blinkOn && channels.some((c) => c.kind === "mic");
 	if (talkIsActive(state, settings)) return { kind: "ready", label, status: "onAir", warn };
-	return { kind: "ready", label, status: silentAtRest(state, talkMixes(settings).open) ? "silent" : "idle", warn };
+	return { kind: "ready", label, status: silentAtRest(state, channels, talkMixes(settings).open) ? "silent" : "idle", warn };
 }
 
 export function talkKeyCard(view: Extract<TalkKeyView, { kind: "ready" }>): KeyCard {
@@ -670,7 +713,10 @@ export function discordDeafenCommand(state: State | null): Command | null {
 export function inspectorCommand(state: State | null, payload: unknown): Command | null {
 	if (!state || typeof payload !== "object" || payload === null || !("event" in payload)) return null;
 	if (payload.event === "setPushToTalk" && "enabled" in payload && typeof payload.enabled === "boolean") {
-		return { type: "setPushToTalk", mix: "chat", enabled: payload.enabled };
+		const channel = "channel" in payload ? payload.channel : undefined;
+		if (channel === undefined) return { type: "setPushToTalk", mix: "chat", enabled: payload.enabled };
+		if (typeof channel === "string" && state.channels.some((c) => c.id === channel)) return { type: "setPushToTalk", mix: "chat", enabled: payload.enabled, channel };
+		return null;
 	}
 	if (payload.event === "setPrivacyScene" && "sceneId" in payload) {
 		const id = payload.sceneId;

@@ -1,16 +1,36 @@
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
-use crate::state::MixId;
+use crate::state::{MIC_CHANNEL_ID, MixId};
 
-/// The talk in progress (ADR-0030): the mic send plays in the `open` mixes even when muted and is
-/// silent in the `close` mixes.
+/// Which channels a talk acts on (ADR-0043).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub enum TalkTarget {
+    /// One channel, by id.
+    Channel(String),
+    /// The Mic plus every channel that has push-to-talk in at least one mix, read each time the
+    /// gains are set, so a channel that gets push-to-talk during the talk joins it.
+    AllPushToTalk,
+}
+
+impl TalkTarget {
+    pub fn mic() -> TalkTarget {
+        TalkTarget::Channel(MIC_CHANNEL_ID.to_string())
+    }
+}
+
+/// The talk in progress (ADR-0030, ADR-0043): the target channels play in the `open` mixes even
+/// when muted and are silent in the `close` mixes.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
 pub struct ActiveTalk {
     pub open: Vec<MixId>,
     pub close: Vec<MixId>,
+    /// The Mic when the command named none.
+    pub target: TalkTarget,
     /// Set by the client when a short press latched the talk. For display only.
     pub latched: bool,
 }
@@ -19,9 +39,6 @@ pub struct ActiveTalk {
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
 pub struct Talk {
-    /// Mixes where the mic is silent unless a talk opens it. Stored.
-    #[serde(default)]
-    pub push_to_talk: Vec<MixId>,
     /// Runtime only: never stored.
     #[serde(default)]
     pub active: Option<ActiveTalk>,
@@ -32,6 +49,10 @@ pub struct Talk {
     #[serde(skip)]
     #[ts(skip)]
     pub held: Vec<MixId>,
+    /// The target of the talk whose mixes are held. Runtime only.
+    #[serde(skip)]
+    #[ts(skip)]
+    pub held_target: Option<TalkTarget>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -51,15 +72,34 @@ pub struct Privacy {
 }
 
 impl Talk {
-    pub fn starts(&mut self, open: Vec<MixId>, close: Vec<MixId>, latched: bool) {
-        self.held.clear();
-        self.active = Some(ActiveTalk { open, close, latched });
+    pub fn starts(&mut self, open: Vec<MixId>, close: Vec<MixId>, latched: bool, target: TalkTarget) {
+        self.clear_held();
+        self.active = Some(ActiveTalk { open, close, target, latched });
     }
 
     pub fn stops(&mut self) {
         if let Some(talk) = self.active.take() {
             self.held = talk.open.into_iter().filter(|mix| !talk.close.contains(mix)).collect();
+            self.held_target = (!self.held.is_empty()).then_some(talk.target);
         }
+    }
+
+    /// Ends the talk, and its release hold, when it targets exactly this channel.
+    pub fn drops(&mut self, channel: &str) {
+        if matches!(self.target(), Some(TalkTarget::Channel(id)) if id == channel) {
+            self.active = None;
+            self.clear_held();
+        }
+    }
+
+    pub fn clear_held(&mut self) {
+        self.held.clear();
+        self.held_target = None;
+    }
+
+    /// The target of the talk in progress or, after it ended, of the one being held.
+    pub fn target(&self) -> Option<&TalkTarget> {
+        self.active.as_ref().map(|talk| &talk.target).or(self.held_target.as_ref())
     }
 
     pub fn opens(&self, mix: MixId) -> bool {

@@ -361,3 +361,10 @@ span.mx-name-btn {
   font: 600 var(--text-md)/1.4 var(--font-sans);
   overflow-wrap: anywhere;
 }
+
+/* The push-to-talk icon beside the mute toggle: accent while a talk reaches the channel in this mix. */
+.mx-ptt[data-air="true"] {
+  border-color: var(--success);
+  background: var(--success-bg);
+  color: var(--success);
+}

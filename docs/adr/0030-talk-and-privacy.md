@@ -1,6 +1,6 @@
 # 0030. Talk (push-to-talk, push-to-mute) and Privacy in the core
 
-- Status: Accepted
+- Status: Accepted. ADR-0043 supersedes the parts that tie push-to-talk and the talk to the Mic: any channel can have push-to-talk per mix, and a talk can target one channel or all push-to-talk channels. Privacy, the muted-speech check and the on-demand mic stay as written here.
 - Date: 2026-12-06
 
 ## Context

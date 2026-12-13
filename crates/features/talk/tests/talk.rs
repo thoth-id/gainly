@@ -8,10 +8,10 @@ use control::driver::DriverProfile;
 use control::testing::*;
 use control::{Control, CoreHandle, Message, Request, submitter};
 use feature_talk::Talk;
-use model::{Command, MixId, State, StateStore};
+use model::{Command, MixId, State, StateStore, TalkTarget};
 
 fn talk(open: &[MixId], close: &[MixId]) -> Command {
-    Command::Talk { open: open.to_vec(), close: close.to_vec(), latched: false }
+    Command::Talk { open: open.to_vec(), close: close.to_vec(), latched: false, target: None }
 }
 
 struct Running {
@@ -73,7 +73,7 @@ impl Drop for Running {
 fn stop_keeps_the_open_mixes_for_200_ms_and_a_new_talk_cancels_the_release() {
     let run = Running::start("talk-hold", |rig| {
         set_in_use(rig, &chat_uid(rig), true);
-        rig.run(Command::SetPushToTalk { mix: MixId::Chat, enabled: true });
+        rig.run(Command::SetPushToTalk { mix: MixId::Chat, enabled: true, channel: None });
     });
     run.send(talk(&[MixId::Chat], &[MixId::Stream]), None);
     wait_until("the talk", || run.core.state().talk.active.is_some());
@@ -120,7 +120,7 @@ fn a_talk_ends_when_its_connection_closes() {
 fn speech_into_a_silent_chat_mix_sets_muted_speech() {
     let run = Running::start("talk-muted", |rig| {
         set_in_use(rig, &chat_uid(rig), true);
-        rig.run(Command::SetPushToTalk { mix: MixId::Chat, enabled: true });
+        rig.run(Command::SetPushToTalk { mix: MixId::Chat, enabled: true, channel: None });
     });
     wait_until("the mic", || run.world.lock().unwrap().inputs.contains_key("mic"));
     let started = Instant::now();
@@ -183,7 +183,7 @@ fn privacy_ends_the_talk_and_owner() {
 fn speech_is_not_reported_while_a_talk_runs() {
     let run = Running::start("talk-muted-talking", |rig| {
         set_in_use(rig, &chat_uid(rig), true);
-        rig.run(Command::SetPushToTalk { mix: MixId::Chat, enabled: true });
+        rig.run(Command::SetPushToTalk { mix: MixId::Chat, enabled: true, channel: None });
     });
     wait_until("the mic", || run.world.lock().unwrap().inputs.contains_key("mic"));
     run.send(talk(&[MixId::Stream], &[MixId::Chat]), None);
@@ -193,4 +193,24 @@ fn speech_is_not_reported_while_a_talk_runs() {
         assert!(!run.core.state().talk.muted_speech, "a talk is running");
         std::thread::sleep(Duration::from_millis(10));
     }
+}
+
+#[test]
+fn a_talk_on_another_channel_does_not_stop_the_muted_speech_check() {
+    let run = Running::start("talk-muted-other", |rig| {
+        set_in_use(rig, &chat_uid(rig), true);
+        rig.run(Command::SetPushToTalk { mix: MixId::Chat, enabled: true, channel: None });
+    });
+    wait_until("the mic", || run.world.lock().unwrap().inputs.contains_key("mic"));
+    run.send(
+        Command::Talk { open: vec![MixId::Stream], close: vec![], latched: false, target: Some(TalkTarget::Channel("system".into())) },
+        None,
+    );
+    let started = Instant::now();
+    while !run.core.state().talk.muted_speech {
+        assert!(started.elapsed() < Duration::from_secs(5), "never reported");
+        run.pump_mic();
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    assert!(run.core.state().talk.active.is_some());
 }

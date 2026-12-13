@@ -79,7 +79,7 @@ interface State {
   hardwareVolume: HardwareVolume; // what the Virtual Output volume and mute act on; see Volume keys. Stored, default "headphones"
   hardwareTarget: string | null;  // channel id they act on now, null for the headphones; runtime only
   video: VideoState;            // see Video below
-  talk: Talk;                   // push-to-talk mixes, the talk in progress and "you're muted"; see Talk and Privacy below
+  talk: Talk;                   // the talk in progress and "you're muted"; see Talk and Privacy below
   privacy: Privacy;             // see Talk and Privacy below
   sounds: Sound[];              // the soundboard, order = display order; see Soundboard below
   playing: string[];            // ids of the sounds playing now; runtime only
@@ -156,7 +156,7 @@ They are not in `devices.inputs` or `devices.outputs`, take no part in priority 
 
 The real mic, the apps' sound and the video pipeline are opened only while needed (ADR-0018, ADR-0019), so the system's mic, audio recording and camera indicators are off otherwise. System and Alerts are read from the driver's shared memory when the installed driver publishes it (ADR-0029): nothing is opened for them, so they are read all the time and cost no indicator. With an older driver, or when the setup fails (logged once, tried again after 5 s), they are read from their hidden tap devices on demand as the rest of this section describes. The same happens when the driver restarts (its nonce changes), or a source that runs has a shared ring that does not move for 3 s: the core reads the taps at once and sets the link up again.
 
-- The mic opens when its sound can reach a listener and `mic.enabled` is true: `chat` when an app other than the app is using Virtual Chat and the Mic's chat send is on; `stream` the same for Virtual Stream; `personal` when the Mic's personal send is on and `selection.personalOutputUid` is set. A send is on when it is not muted, its volume is above 0 and its mix is neither muted nor at volume 0. The overlay of Talk and Privacy does not count (ADR-0030): a mix in `talk.pushToTalk` wants the mic while its virtual device is in use, though its effective send is silent, so the first word of a talk is not lost; the same holds during Privacy. A send muted by the user does not want it, except in a mix the talk in progress opens. It closes 3 s after the last reason ends (`active` stays true with empty `reasons` meanwhile), and at once when `enabled` becomes false.
+- The mic opens when its sound can reach a listener and `mic.enabled` is true: `chat` when an app other than the app is using Virtual Chat and the Mic's chat send is on; `stream` the same for Virtual Stream; `personal` when the Mic's personal send is on and `selection.personalOutputUid` is set. A send is on when it is not muted, its volume is above 0 and its mix is neither muted nor at volume 0. The overlay of Talk and Privacy does not count (ADR-0030): a mix where the Mic's send has `pushToTalk` wants the mic while its virtual device is in use, though its effective send is silent, so the first word of a talk is not lost; the same holds during Privacy. A send muted by the user does not want it, except in a mix the talk in progress opens. It closes 3 s after the last reason ends (`active` stays true with empty `reasons` meanwhile), and at once when `enabled` becomes false.
 - Without a mic device the Mic channel is idle and `active` is false.
 - Every Mic, System, Alerts and app channel reports `capture: { active, reasons }` (`CaptureStatus`, runtime only, never stored; the soundboard's stays idle). `reasons` use the same values and the same send rule as the Mic's, and the Mic's `capture` mirrors `mic.active` and `mic.reasons`. A channel that opens a device is read only while its source makes sound and `reasons` is not empty, and it closes 3 s after that ends (`active` stays true with empty `reasons` meanwhile). System and Alerts read from shared memory are read all the time; for them `active` means the source is live under the same rule, and nothing is opened. There is no manual switch for System, Alerts or apps.
   - System: the source makes sound while some app has IO running on Virtual Output. On the fallback path the core reads Virtual Output's hidden tap device, a separate Core Audio device, so its own reading never counts.
@@ -235,7 +235,7 @@ interface AppOverride { bundleId: string; appName: string; channelId: string; ac
 interface RunningApp { bundleId: string; name: string; pid: number; iconVersion: string | null }   // iconVersion: build and short version of the installed app, null when unknown
 ```
 
-Defaults on first start: channels `mic` (Mic), `system` (System), `alerts` (Alerts) and `soundboard` (Soundboard); all sends at 1.0 unmuted, except `system` to `chat` muted (avoids sending the call back to itself) and `alerts` to `chat` and `stream` muted (alert sounds are for the headphones only; ADR-0027). A stored state without the soundboard channel gets it after `system` when it loads; one without `alerts` (version 5 and older) gets it right after `system`, with those defaults. `state.json` is version 11; an older build cannot read it and falls back to the last version 10 backup. The default Mic chain is a disabled noise suppression and a gain of 0 dB, so the limiter is on from the start (see Effect chains). `selection` starts as null for both roles: a channel or mix with no selected device is silent until a client selects one (the core never picks a device on its own, so a headset microphone is not switched to its call mode by surprise). Mix destinations: `personal` to the selected real output (empty string while none), `chat` to `Virtual Chat`, `stream` to `Virtual Stream`.
+Defaults on first start: channels `mic` (Mic), `system` (System), `alerts` (Alerts) and `soundboard` (Soundboard); all sends at 1.0 unmuted, except `system` to `chat` muted (avoids sending the call back to itself) and `alerts` to `chat` and `stream` muted (alert sounds are for the headphones only; ADR-0027). A stored state without the soundboard channel gets it after `system` when it loads; one without `alerts` (version 5 and older) gets it right after `system`, with those defaults. `state.json` is version 12; an older build cannot read it and falls back to the last version 11 backup. The default Mic chain is a disabled noise suppression and a gain of 0 dB, so the limiter is on from the start (see Effect chains). `selection` starts as null for both roles: a channel or mix with no selected device is silent until a client selects one (the core never picks a device on its own, so a headset microphone is not switched to its call mode by surprise). Mix destinations: `personal` to the selected real output (empty string while none), `chat` to `Virtual Chat`, `stream` to `Virtual Stream`.
 
 ## Meters
 
@@ -283,9 +283,9 @@ type Command =
   | { type: "setChannelAppearance"; channel: string; appearance: Appearance }   // any channel; System, Alerts and Soundboard only change color; unknown icon or color ids are rejected
   | { type: "setMixAppearance"; mix: MixId; appearance: Appearance }
   | SoundCommand                                                    // see Soundboard below
-  | { type: "talk"; open: MixId[]; close: MixId[]; latched?: boolean }  // starts a talk; see Talk and Privacy below
+  | { type: "talk"; open: MixId[]; close: MixId[]; latched?: boolean; target?: TalkTarget }  // starts a talk; see Talk and Privacy below
   | { type: "stopTalk" }
-  | { type: "setPushToTalk"; mix: MixId; enabled: boolean }
+  | { type: "setPushToTalk"; mix: MixId; enabled: boolean; channel?: string }  // channel defaults to the Mic
   | { type: "setPrivacy"; enabled: boolean }
   | { type: "setPrivacyScene"; sceneId: string | null }              // errors for an unknown scene
   | { type: "addEffect"; channel: string; kind: EffectKind; index?: number }  // see Effect chains below
@@ -311,30 +311,35 @@ All commands are idempotent except `adjustVolume`, and `playSound` in modes `pla
 
 ## Talk and Privacy
 
-Push-to-talk, push-to-mute and Privacy are a runtime overlay on the Mic channel's sends (ADR-0030). They never change the stored mutes.
+Push-to-talk and push-to-mute are a runtime overlay on the sends of the channels a talk targets (ADR-0030, ADR-0043); Privacy is the same overlay on the Mic only. They never change the stored mutes.
 
 ```ts
 interface Talk {
-  pushToTalk: MixId[];          // mixes where the mic is silent unless a talk opens it. Stored (state version 7), default []
-  active: { open: MixId[]; close: MixId[]; latched: boolean } | null;  // the talk in progress. Runtime only
+  active: ActiveTalk | null;    // the talk in progress. Runtime only
   mutedSpeech: boolean;         // the mic hears speech that nobody in the call gets. Runtime only
 }
+interface ActiveTalk { open: MixId[]; close: MixId[]; target: TalkTarget; latched: boolean }  // target is the Mic when the command named none
+type TalkTarget = { channel: string } | "allPushToTalk";   // one channel by id, or the Mic plus every channel with push-to-talk in at least one mix
+// Push-to-talk is stored on each send: channel.sends[mix].pushToTalk (boolean, default false; state version 12)
 interface Privacy {
   enabled: boolean;             // runtime only: a restart starts with Privacy off
   sceneId: string | null;       // the scene Privacy switches to. Stored; a file older than version 7 gets "brb" when that scene exists, a new state too
 }
 ```
 
-- Effective mic send in a mix, first rule that applies: Privacy silences it; a `close` of the talk in progress silences it; an `open` of it plays it even when the send is muted; `pushToTalk` silences it; the send's stored mute silences it; otherwise it plays at the send's volume. The mix's own mute still applies. Only the Mic channel is affected, and the send meters follow the effective gain.
-- `talk { open, close, latched }` starts a talk and replaces the one in progress. `latched` (default false) is set by a client whose short press latched the talk, and is only for display; the client decides tap or hold. `stopTalk` ends it: the `open` mixes stay open for 200 ms more (the release hold, so the end of a word is not cut) and the `close` mixes reopen at once. A new talk during the hold cancels the release. Neither is stored.
+- Effective send of a channel in a mix, first rule that applies: Privacy silences it (Mic only); when the talk in progress or its release hold targets the channel, a `close` silences it and an `open` plays it even when the send is muted; the send's `pushToTalk` silences it; the send's stored mute silences it; otherwise it plays at the send's volume. The mix's own mute still applies. The send meters follow the effective gain. With `allPushToTalk` the target is read each time the gains are set, so a channel that gets push-to-talk during the talk joins it, and removing the channel a talk targets (a single `channel` target) ends that talk and its release hold; an `allPushToTalk` talk goes on without it.
+- With `allPushToTalk`, a `close` of a mix silences every reached channel in that mix, even one that has push-to-talk only in other mixes; an `open` plays them all there.
+- `talk { open, close, latched, target? }` starts a talk and replaces the one in progress. `target` is `{ "channel": "<id>" }` or `"allPushToTalk"`; absent it is the Mic, so older clients keep working, and `active.target` always shows the resolved value. `latched` (default false) is set by a client whose short press latched the talk, and is only for display; the client decides tap or hold. `stopTalk` ends it: the `open` mixes stay open for 200 ms more (the release hold, so the end of a word is not cut) and the `close` mixes reopen at once. A new talk during the hold cancels the release. Neither is stored.
 - A talk started over a WebSocket belongs to that connection: when it closes, the core ends the talk as `stopTalk` does. A talk started over HTTP has no owner, and a talk that another connection replaces belongs to that connection. Any client can end any talk.
-- Changes to the Mic's sends from a talk, Privacy or push-to-talk ramp over 15 ms (time based, not a device block), so opening and closing never click.
-- `setPushToTalk` puts a mix in or out of `talk.pushToTalk`. It is the rest state of "PTT on Call": set once, so a talk key never changes stored state.
+- Changes to the sends of a channel with push-to-talk or a talk target, and to the Mic's, ramp over 15 ms (time based, not a device block), so opening and closing never click.
+- `setPushToTalk { mix, enabled, channel? }` sets `pushToTalk` on the channel's send in the mix; `channel` defaults to the Mic. It is the rest state of "PTT on Call": set once, so a talk key never changes stored state. A removed channel takes its push-to-talk with it.
+- Privacy, `mutedSpeech` and the on-demand rule of the mic stay Mic only. A send in push-to-talk still counts as wanting its source, and an `open` of a muted send wants it too.
 - `mutedSpeech` turns true when the mic's input peak stays above -40 dBFS for 300 ms while an app uses Virtual Chat and the mic is silent in the chat mix (push-to-talk, Privacy, a `close`, or a stored mute while the mic is open for another mix), and turns false 1 s after the peak falls below. It only works while the mic is open. It is runtime only: changing it does not save the state.
 - `setPrivacy { enabled: true }` ends the talk in progress (and its release hold), remembers the active scene, switches to `privacy.sceneId` when it is set and exists, and silences the mic in every mix; a `talk` sent during Privacy does not open the mic. `enabled: false` goes back to the remembered scene if it still exists and lifts the mute. A scene chosen with `setActiveScene` during Privacy stays when it ends. If the remembered scene is removed, the scene that takes its place is restored (none when that is the privacy scene). `state.json` keeps the remembered scene as the active one while Privacy is on. `setPrivacyScene` changes the stored scene (null for none); removing that scene sets it to null.
 - When the call ends (no app uses Virtual Chat any more, 3 s after the last use like the mic's hold), the core ends any talk. Privacy stays on until a client turns it off.
 - `mutedSpeech` is not computed while a talk runs or its release hold lasts.
-- Errors: `setPrivacyScene` with an unknown scene.
+- Errors: `setPrivacyScene` with an unknown scene; `setPushToTalk` or `talk` naming an unknown channel.
+- Versions: a file older than version 12 has its `pushToTalk` mix list moved to the Mic's sends; the old top-level field is no longer written.
 
 ## Effect chains
 

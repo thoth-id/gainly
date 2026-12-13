@@ -70,7 +70,7 @@ fn default_state_json_matches_protocol_shape() {
     assert_eq!(value["mic"], json!({"enabled": true, "active": false, "reasons": []}));
     assert!(value["selection"]["micUid"].is_null());
     assert!(value["engine"]["message"].is_null());
-    assert_eq!(value["talk"], json!({"pushToTalk": [], "active": null, "mutedSpeech": false}));
+    assert_eq!(value["talk"], json!({"active": null, "mutedSpeech": false}));
     assert_eq!(value["privacy"], json!({"enabled": false, "sceneId": "brb"}));
     assert_eq!(value["dialMix"], "personal");
     assert_eq!(value["listen"], "personal");
@@ -80,7 +80,7 @@ fn default_state_json_matches_protocol_shape() {
     assert_eq!(value["channels"][0]["capture"], json!({"active": false, "reasons": []}));
     assert_eq!(value["channels"][0]["kind"], "mic");
     assert_eq!(keys(&value["channels"][0]["sends"]), ["chat", "personal", "stream"]);
-    assert_eq!(keys(&value["channels"][0]["sends"]["chat"]), ["muted", "volume"]);
+    assert_eq!(keys(&value["channels"][0]["sends"]["chat"]), ["muted", "pushToTalk", "volume"]);
     assert_eq!(keys(&value["mixes"][0]), ["appearance", "destination", "hidden", "id", "muted", "name", "volume"]);
     assert_eq!(value["channels"][0]["appearance"], json!({"icon": null, "color": null}));
     assert_eq!(value["mixes"][1]["id"], "chat");
@@ -170,6 +170,9 @@ fn every_command_parses_from_protocol_json() {
         json!({"type": "talk", "open": [], "close": ["chat", "stream"], "latched": true}),
         json!({"type": "stopTalk"}),
         json!({"type": "setPushToTalk", "mix": "chat", "enabled": true}),
+        json!({"type": "setPushToTalk", "mix": "chat", "enabled": true, "channel": "system"}),
+        json!({"type": "talk", "open": ["chat"], "close": [], "target": {"channel": "system"}}),
+        json!({"type": "talk", "open": ["chat"], "close": [], "target": "allPushToTalk"}),
         json!({"type": "setPrivacy", "enabled": true}),
         json!({"type": "setPrivacyScene", "sceneId": "brb"}),
         json!({"type": "setPrivacyScene", "sceneId": null}),

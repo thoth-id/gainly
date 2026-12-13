@@ -30,7 +30,9 @@ use crate::video::{
 /// 10 added the mic gain switch; older files load with it on.
 /// 11 moved noise suppression and the mic gain into the effect chains of the channels; older
 /// files get the Mic chain `[noiseSuppression, gain]` from the values they stored.
-pub const STATE_VERSION: u32 = 11;
+/// 12 moved push-to-talk into the sends of the channels (ADR-0043); older files get it on the
+/// Mic's sends in the mixes they listed.
+pub const STATE_VERSION: u32 = 12;
 const OLDEST_READABLE_VERSION: u32 = 1;
 
 const STATE_FILE: &str = "state.json";
@@ -222,8 +224,8 @@ struct StoredState {
     /// that entry instead of making the whole file unreadable.
     #[serde(default)]
     device_icons: BTreeMap<String, String>,
-    /// Missing in files older than version 7.
-    #[serde(default)]
+    /// Read from files older than version 12, which get it on the Mic's sends. Never written.
+    #[serde(default, skip_serializing)]
     push_to_talk: Vec<MixId>,
     /// Missing in files older than version 7, which get the default scene. A null is a choice.
     #[serde(default)]
@@ -255,7 +257,7 @@ impl StoredState {
             sounds: state.sounds.clone(),
             devices: Some(StoredDevices::from_devices(&state.devices)),
             device_icons: state.devices.icons.iter().map(|(uid, icon)| (uid.clone(), icon_text(*icon))).collect(),
-            push_to_talk: state.talk.push_to_talk.clone(),
+            push_to_talk: Vec::new(),
             privacy_scene_id: state.privacy.scene_id.clone(),
             noise_suppression_enabled: false,
             noise_suppression_strength: DEFAULT_NOISE_STRENGTH,
@@ -343,9 +345,11 @@ impl StoredState {
             video.apply_to(&mut state.video);
         }
         state.sounds = clean_sounds(self.sounds);
-        for mix in MixId::ALL {
-            if self.push_to_talk.contains(&mix) {
-                state.talk.push_to_talk.push(mix);
+        if self.version < 12 {
+            if let Some(mic) = state.channels.iter_mut().find(|c| c.kind == ChannelKind::Mic) {
+                for mix in self.push_to_talk {
+                    mic.sends.get_mut(mix).push_to_talk = true;
+                }
             }
         }
         state.privacy.scene_id = if self.version < 7 {

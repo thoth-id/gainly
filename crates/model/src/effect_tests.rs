@@ -330,7 +330,7 @@ fn the_stored_file_drops_the_old_fields() {
     for key in ["noiseSuppressionEnabled", "noiseSuppressionStrength", "micGainDb", "micGainEnabled"] {
         assert!(!object.contains_key(key), "{key} is still stored");
     }
-    assert_eq!(object["version"], 11);
+    assert_eq!(object["version"], STATE_VERSION);
 }
 
 fn old_file(version: u32, legacy: Value) -> Value {

@@ -8,7 +8,8 @@ use crate::effects::{self, EffectKind, EffectParams, MAX_EFFECTS_PER_CHANNEL, MA
 use crate::hardware::HardwareVolume;
 use crate::now_playing::{MediaAction, PlayerHint};
 use crate::sound::{MAX_SOUNDS, SoundMode, checked_category, checked_emoji};
-use crate::state::{AppOverride, CaptureStatus, Channel, ChannelKind, Listen, MixId, Sends, State};
+use crate::state::{AppOverride, CaptureStatus, Channel, ChannelKind, Listen, MIC_CHANNEL_ID, MixId, Sends, State};
+use crate::talk::TalkTarget;
 use crate::video::MAX_IMAGES;
 use crate::video_command::{VideoCommand, apply_video};
 
@@ -116,18 +117,29 @@ pub enum Command {
     },
     SetDiscordMute { muted: bool },
     SetDiscordDeaf { deafened: bool },
-    /// Starts a talk (ADR-0030): the mic plays in the `open` mixes even when muted and is silent
-    /// in the `close` mixes. Replaces the talk in progress. `latched` only marks it for display.
+    /// Starts a talk (ADR-0030, ADR-0043): the target plays in the `open` mixes even when muted
+    /// and is silent in the `close` mixes. Replaces the talk in progress. `latched` only marks it
+    /// for display. Without a `target` it is the Mic channel.
     Talk {
         open: Vec<MixId>,
         close: Vec<MixId>,
         #[serde(default)]
         latched: bool,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        target: Option<TalkTarget>,
     },
     /// Ends the talk. The `open` mixes stay open for a short release hold.
     StopTalk,
-    /// In a push-to-talk mix the mic is silent unless a talk opens it.
-    SetPushToTalk { mix: MixId, enabled: bool },
+    /// In a push-to-talk mix the channel's send is silent unless a talk opens it (ADR-0043).
+    /// Without a `channel` it is the Mic.
+    SetPushToTalk {
+        mix: MixId,
+        enabled: bool,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        channel: Option<String>,
+    },
     /// Mutes the mic in every mix and switches to the privacy scene, until turned off.
     SetPrivacy { enabled: bool },
     /// The scene Privacy switches to, or null for none.
@@ -369,6 +381,7 @@ pub fn apply(state: &mut State, command: Command) -> Result<(), CommandError> {
                 return Err(CommandError::NotAppChannel);
             }
             state.channels.retain(|c| c.id != channel);
+            state.talk.drops(&channel);
             state.overrides.retain(|o| o.channel_id != channel);
         }
         Command::MoveChannel { channel, index } => {
@@ -478,19 +491,20 @@ pub fn apply(state: &mut State, command: Command) -> Result<(), CommandError> {
             }
             return Ok(());
         }
-        Command::Talk { open, close, latched } => {
-            state.talk.starts(open, close, latched);
+        Command::Talk { open, close, latched, target } => {
+            let target = target.unwrap_or_else(TalkTarget::mic);
+            if let TalkTarget::Channel(id) = &target {
+                channel_mut(state, id)?;
+            }
+            state.talk.starts(open, close, latched, target);
             return Ok(());
         }
         Command::StopTalk => {
             state.talk.stops();
             return Ok(());
         }
-        Command::SetPushToTalk { mix, enabled } => {
-            state.talk.push_to_talk.retain(|m| *m != mix);
-            if enabled {
-                state.talk.push_to_talk.push(mix);
-            }
+        Command::SetPushToTalk { mix, enabled, channel } => {
+            channel_mut(state, channel.as_deref().unwrap_or(MIC_CHANNEL_ID))?.sends.get_mut(mix).push_to_talk = enabled;
             return Ok(());
         }
         Command::AddEffect { channel, kind, index } => return effects::add_effect(state, &channel, kind, index),

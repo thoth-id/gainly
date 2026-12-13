@@ -1,10 +1,10 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { ICON_PATHS, type Discord, type Effect, type Meters, type Mix, type MixId, type State } from "@app/client";
+import { ICON_PATHS, type Discord, type Effect, type Meters, type Mix, type MixId, type State, type TalkTarget } from "@app/client";
 import { brand } from "./generated/brand.ts";
-import { dialCard, dialDelta, dialGauge, dialIcon, dialView, keyImage, meterPercent, mixMuteKeyView, muteKeyView, nextMix, sceneCommand, sceneKeyView, soundCommand, soundKeyImage, soundKeyView, statusImage, stopAllSoundsKeyView, listenCommand, listenKeyView, nextListen, pauseMediaCommand, pauseMediaKeyView, inspectorCommand, privacyCommand, privacyKeyView, noiseCommand, noiseKeyCard, noiseKeyImage, noiseKeyView, talkCommand, talkKeyCard, talkKeyImage, talkKeyView, keyCard, soundKeyCard, stateKeyCard, openUiCard, statusCard, talkMixes, TalkGesture, TAP_MS, VIRTUAL_CHAT_UID, discordDeafenCommand, discordDeafenKeyView, discordDevicesCommand, discordDevicesKeyView, discordMuteCommand, discordMuteKeyView, resolveDiscordDevice } from "./view.ts";
+import { dialCard, dialDelta, dialGauge, dialIcon, dialView, keyImage, meterPercent, mixMuteKeyView, muteKeyView, nextMix, sceneCommand, sceneKeyView, soundCommand, soundKeyImage, soundKeyView, statusImage, stopAllSoundsKeyView, listenCommand, listenKeyView, nextListen, pauseMediaCommand, pauseMediaKeyView, inspectorCommand, privacyCommand, privacyKeyView, noiseCommand, noiseKeyCard, noiseKeyImage, noiseKeyView, talkCommand, talkKeyCard, talkKeyImage, talkKeyView, keyCard, soundKeyCard, stateKeyCard, openUiCard, statusCard, talkMixes, ALL_PUSH_TO_TALK, TalkGesture, type TalkSettings, TAP_MS, VIRTUAL_CHAT_UID, discordDeafenCommand, discordDeafenKeyView, discordDevicesCommand, discordDevicesKeyView, discordMuteCommand, discordMuteKeyView, resolveDiscordDevice } from "./view.ts";
 
-const send = (volume: number, muted: boolean) => ({ volume, muted });
+const send = (volume: number, muted: boolean) => ({ volume, muted, pushToTalk: false });
 const idle = { active: false, reasons: [] };
 const noiseEffect: Effect = { id: "mic-noise", kind: "noiseSuppression", enabled: false, params: { strength: 0.7 }, status: { state: "off", latencyMs: 0, misses: 0 } };
 const gainEffect: Effect = { id: "mic-gain", kind: "gain", enabled: true, params: { db: 0 } };
@@ -61,7 +61,7 @@ const state: State = {
 		{ id: "intro", name: "Intro jingle for the stream", emoji: null, category: null, volume: 1, mode: "play", durationMs: 4000, file: "intro.wav" },
 	],
 	playing: [],
-	talk: { pushToTalk: [], active: null, mutedSpeech: false },
+	talk: { active: null, mutedSpeech: false },
 	privacy: { enabled: false, sceneId: null },
 	mediaPause: { paused: [], skipped: [] },
 	nowPlaying: { watching: false, players: [], updatedAt: 0 },
@@ -325,8 +325,14 @@ function withTalk(patch: Partial<State["talk"]>, privacyEnabled = false): State 
 // The shared state mutes the mic in Chat; this one leaves it open so the key is at rest.
 const micOpen: State = { ...state, channels: state.channels.map((c) => (c.kind === "mic" ? { ...c, sends: { ...c.sends, chat: send(1, false) } } : c)) };
 
-function withMicOpen(patch: Partial<State["talk"]>, privacyEnabled = false): State {
-	return { ...micOpen, talk: { ...micOpen.talk, ...patch }, privacy: { ...micOpen.privacy, enabled: privacyEnabled } };
+function withMicOpen(patch: Partial<State["talk"]>, privacyEnabled = false, pushToTalk: MixId[] = []): State {
+	const channels = micOpen.channels.map((c) => {
+		if (c.kind !== "mic") return c;
+		const sends = { ...c.sends };
+		for (const mix of pushToTalk) sends[mix] = { ...sends[mix], pushToTalk: true };
+		return { ...c, sends };
+	});
+	return { ...micOpen, channels, talk: { ...micOpen.talk, ...patch }, privacy: { ...micOpen.privacy, enabled: privacyEnabled } };
 }
 
 test("talk modes map to the mixes they open and close", () => {
@@ -348,18 +354,77 @@ test("talk key view follows the running talk, the rest state and the blink", () 
 	assert.deepEqual(talkKeyView(micOpen, {}), { kind: "ready", label: "Call", status: "idle", warn: false });
 	assert.deepEqual(talkKeyView(state, {}), { kind: "ready", label: "Call", status: "silent", warn: false });
 
-	const active = withMicOpen({ active: { open: ["chat"], close: [], latched: false } });
+	const active = withMicOpen({ active: { open: ["chat"], close: [], latched: false, target: { channel: "mic" } } });
 	assert.deepEqual(talkKeyView(active, {}), { kind: "ready", label: "Call", status: "onAir", warn: false });
 	assert.deepEqual(talkKeyView(active, { mode: "call-only" }), { kind: "ready", label: "Call only", status: "idle", warn: false });
 
-	const pushToTalk = withMicOpen({ pushToTalk: ["chat"] });
+	const pushToTalk = withMicOpen({}, false, ["chat"]);
 	assert.deepEqual(talkKeyView(pushToTalk, {}), { kind: "ready", label: "Call", status: "silent", warn: false });
 	assert.deepEqual(talkKeyView(withMicOpen({}, true), { mode: "stream-only" }), { kind: "ready", label: "Stream only", status: "silent", warn: false });
 	assert.deepEqual(talkKeyView(pushToTalk, { mode: "cough" }), { kind: "ready", label: "Cough", status: "idle", warn: false });
 
-	const speech = withMicOpen({ mutedSpeech: true, pushToTalk: ["chat"] });
+	const speech = withMicOpen({ mutedSpeech: true }, false, ["chat"]);
 	assert.deepEqual(talkKeyView(speech, {}, true), { kind: "ready", label: "Call", status: "silent", warn: true });
 	assert.deepEqual(talkKeyView(speech, {}, false), { kind: "ready", label: "Call", status: "silent", warn: false });
+});
+
+test("talk command targets the chosen channel", () => {
+	assert.deepEqual(talkCommand({ channel: "music" }, false), { type: "talk", open: ["chat"], close: [], latched: false, target: { channel: "music" } });
+	assert.deepEqual(talkCommand({ channel: ALL_PUSH_TO_TALK, mode: "call-only" }, true), { type: "talk", open: ["chat"], close: ["stream"], latched: true, target: "allPushToTalk" });
+});
+
+function withSends(channelId: string, patch: Partial<ReturnType<typeof send>>, base: State = micOpen): State {
+	return { ...base, channels: base.channels.map((c) => (c.id === channelId ? { ...c, sends: { ...c.sends, chat: { ...c.sends.chat, ...patch } } } : c)) };
+}
+
+function talkingTo(target: TalkTarget): State {
+	return { ...micOpen, talk: { ...micOpen.talk, active: { open: ["chat"], close: [], latched: false, target } } };
+}
+
+const statusOf = (s: State, settings: TalkSettings, blinkOn = false): string => {
+	const view = talkKeyView(s, settings, blinkOn);
+	return view.kind === "ready" ? view.status : view.kind;
+};
+
+const warnOf = (s: State, settings: TalkSettings): boolean => {
+	const view = talkKeyView(s, settings, true);
+	return view.kind === "ready" && view.warn;
+};
+
+test("talk key view is on air only for the target of the running talk", () => {
+	const onMusic = talkingTo({ channel: "music" });
+	assert.deepEqual(talkKeyView(onMusic, { channel: "music" }), { kind: "ready", label: "Music", status: "onAir", warn: false });
+	assert.equal(statusOf(onMusic, {}), "idle");
+	assert.equal(statusOf(onMusic, { channel: ALL_PUSH_TO_TALK }), "idle");
+
+	const onMic = talkingTo({ channel: "mic" });
+	assert.equal(statusOf(onMic, { channel: "mic" }), "onAir");
+	assert.equal(statusOf(onMic, {}), "onAir");
+	assert.equal(statusOf(onMic, { channel: "music" }), "idle");
+
+	const onAll = talkingTo(ALL_PUSH_TO_TALK);
+	assert.deepEqual(talkKeyView(onAll, { channel: ALL_PUSH_TO_TALK }), { kind: "ready", label: "All PTT", status: "onAir", warn: false });
+	assert.equal(statusOf(onAll, {}), "idle");
+
+	assert.deepEqual(talkKeyView(micOpen, { channel: "gone" }), { kind: "missing", label: "Set channel" });
+});
+
+test("talk key is silent at rest when every channel it reaches is silent in the opened mixes", () => {
+	assert.equal(statusOf(withSends("music", { pushToTalk: true }), { channel: "music" }), "silent");
+	// Privacy mutes the Mic only.
+	assert.equal(statusOf(withTalk({}, true), { channel: "music" }), "idle");
+	// The group is the Mic plus the channels with push-to-talk: an open Mic keeps it at rest.
+	const group = withSends("music", { pushToTalk: true });
+	assert.equal(statusOf(group, { channel: ALL_PUSH_TO_TALK }), "idle");
+	const silentGroup = withSends("music", { pushToTalk: true }, withMicOpen({}, false, ["chat"]));
+	assert.equal(statusOf(silentGroup, { channel: ALL_PUSH_TO_TALK }), "silent");
+});
+
+test("only a key that reaches the mic blinks the muted-speech warning", () => {
+	const speech: State = { ...micOpen, talk: { ...micOpen.talk, mutedSpeech: true } };
+	assert.equal(warnOf(speech, {}), true);
+	assert.equal(warnOf(speech, { channel: ALL_PUSH_TO_TALK }), true);
+	assert.equal(warnOf(speech, { channel: "music" }), false);
 });
 
 test("talk key card is live on air, alert when silent or muting speech, plain otherwise", () => {
@@ -503,6 +568,8 @@ test("inspector messages become core commands", () => {
 	assert.deepEqual(inspectorCommand(state, { event: "setPrivacyScene", sceneId: "brb" }), { type: "setPrivacyScene", sceneId: "brb" });
 	assert.deepEqual(inspectorCommand(state, { event: "setPrivacyScene", sceneId: null }), { type: "setPrivacyScene", sceneId: null });
 	assert.equal(inspectorCommand(state, { event: "setPrivacyScene", sceneId: "gone" }), null);
+	assert.deepEqual(inspectorCommand(state, { event: "setPushToTalk", enabled: false, channel: "music" }), { type: "setPushToTalk", mix: "chat", enabled: false, channel: "music" });
+	assert.equal(inspectorCommand(state, { event: "setPushToTalk", enabled: true, channel: "gone" }), null);
 	assert.equal(inspectorCommand(state, { event: "getState" }), null);
 	assert.equal(inspectorCommand(state, undefined), null);
 	assert.equal(inspectorCommand(null, { event: "setPushToTalk", enabled: true }), null);

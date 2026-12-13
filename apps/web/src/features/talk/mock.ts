@@ -8,7 +8,7 @@ const sceneBeforePrivacy = new WeakMap<State, string>();
 export const talkMock: MockFeature = {
   initial: () => ({
     mic: { enabled: true, active: true, reasons: ["personal"] },
-    talk: { pushToTalk: [], active: null, mutedSpeech: false },
+    talk: { active: null, mutedSpeech: false },
     privacy: { enabled: false, sceneId: "scene-brb" },
     mediaPause: { paused: [], skipped: [] },
   }),
@@ -20,7 +20,9 @@ export const talkMock: MockFeature = {
     case "talk": {
       const unknown = [...c.open, ...c.close].find((m) => !MIX_IDS.includes(m));
       if (unknown) return fail(`unknown mix: ${unknown}`);
-      s.talk.active = { open: c.open, close: c.close, latched: c.latched ?? false };
+      const target = c.target ?? { channel: s.channels.find((ch) => ch.kind === "mic")?.id ?? "mic" };
+      if (target !== "allPushToTalk" && !s.channels.some((ch) => ch.id === target.channel)) return fail(`unknown channel: ${target.channel}`);
+      s.talk.active = { open: c.open, close: c.close, target, latched: c.latched ?? false };
       return ok;
     }
     case "stopTalk":
@@ -28,8 +30,11 @@ export const talkMock: MockFeature = {
       return ok;
     case "setPushToTalk":
       if (!MIX_IDS.includes(c.mix)) return fail(`unknown mix: ${c.mix}`);
-      s.talk.pushToTalk = s.talk.pushToTalk.filter((m) => m !== c.mix);
-      if (c.enabled) s.talk.pushToTalk.push(c.mix);
+      {
+        const channel = s.channels.find((ch) => ch.id === (c.channel ?? "mic"));
+        if (!channel) return fail(`unknown channel: ${c.channel}`);
+        channel.sends[c.mix].pushToTalk = c.enabled;
+      }
       return ok;
     case "setPrivacy":
       if (c.enabled === s.privacy.enabled) return ok;

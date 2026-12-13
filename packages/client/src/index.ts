@@ -86,6 +86,7 @@ export type * from "./generated/SourceSettings.ts";
 export type * from "./generated/SourceStatus.ts";
 export type * from "./generated/State.ts";
 export type * from "./generated/Talk.ts";
+export type * from "./generated/TalkTarget.ts";
 export type * from "./generated/VideoCommand.ts";
 export type * from "./generated/VideoDevice.ts";
 export type * from "./generated/VideoReason.ts";

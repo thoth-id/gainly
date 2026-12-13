@@ -37,10 +37,10 @@ function sendOptions(): void {
 	const state = core.state;
 	void streamDeck.ui.sendToPropertyInspector({
 		connected: state !== null,
-		channels: (state?.channels ?? []).map((c) => ({ id: c.id, name: c.name })),
+		channels: (state?.channels ?? []).map((c) => ({ id: c.id, name: c.name, kind: c.kind })),
 		mixes: (state?.mixes ?? []).map((m) => ({ id: m.id, name: m.name, hidden: m.hidden })),
 		scenes: (state?.video.scenes ?? []).map((s) => ({ id: s.id, name: s.name })),
-		pushToTalkChat: state?.talk.pushToTalk.includes("chat") ?? false,
+		pushToTalkChat: Object.fromEntries((state?.channels ?? []).map((c) => [c.id, c.sends.chat.pushToTalk])),
 		privacyScene: state?.privacy.sceneId ?? null,
 		discord: {
 			inputs: state?.discord.inputDevices ?? [],

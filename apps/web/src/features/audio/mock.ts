@@ -1,4 +1,4 @@
-import { MIX_IDS, SILENCE_DB, type Appearance, type CaptureReason, type MixId, type State } from "@app/client";
+import { MIX_IDS, SILENCE_DB, type Appearance, type CaptureReason, type MixId, type Send, type State } from "@app/client";
 import { sampleChain } from "../effects/sample.ts";
 import { clamp01, volumeToDb } from "../../shared/levels.ts";
 import { fail, ok, validVolume } from "../../mock/outcome.ts";
@@ -30,7 +30,7 @@ export function wobble(t: number, phase: number, depth: number): number {
 
 export const audioMock: MockFeature = {
   initial: () => {
-    const send = (muted = false): { volume: number; muted: boolean } => ({ volume: 1, muted });
+    const send = (muted = false): Send => ({ volume: 1, muted, pushToTalk: false });
     return {
       engine: { running: true, driverInstalled: true, sampleRate: 48000, xruns: 0, message: null },
       channels: [
@@ -39,7 +39,7 @@ export const audioMock: MockFeature = {
         { id: "alerts", name: "Alerts", kind: "alerts", sends: { personal: send(), chat: send(true), stream: send(true) }, appearance: { ...NO_APPEARANCE }, capture: { active: false, reasons: [] }, effects: sampleChain("alerts") },
         { id: "soundboard", name: "Soundboard", kind: "soundboard", sends: { personal: send(), chat: send(), stream: send() }, appearance: { ...NO_APPEARANCE }, capture: { active: false, reasons: [] }, effects: sampleChain("soundboard") },
         { id: "app-1", name: "Browser", kind: "app", sends: { personal: send(), chat: send(true), stream: send() }, appearance: { icon: "globe", color: "blue" }, capture: { active: false, reasons: [] }, effects: sampleChain("app-1") },
-        { id: "app-2", name: "Music", kind: "app", sends: { personal: send(), chat: send(true), stream: { volume: 0, muted: false } }, appearance: { icon: "music", color: "purple" }, capture: { active: false, reasons: [] }, effects: sampleChain("app-2") },
+        { id: "app-2", name: "Music", kind: "app", sends: { personal: send(), chat: send(true), stream: { volume: 0, muted: false, pushToTalk: false } }, appearance: { icon: "music", color: "purple" }, capture: { active: false, reasons: [] }, effects: sampleChain("app-2") },
         { id: "app-3", name: "Voice", kind: "app", sends: { personal: send(), chat: send(), stream: send(true) }, appearance: { icon: "phone", color: "green" }, capture: { active: false, reasons: [] }, effects: sampleChain("app-3") },
       ],
       mixes: [
@@ -98,7 +98,7 @@ export const audioMock: MockFeature = {
     case "addChannel": {
       const name = c.name.trim();
       if (!name) return fail("name is empty");
-      const sends = { volume: 1, muted: false };
+      const sends = { volume: 1, muted: false, pushToTalk: false };
       s.channels.push({
         id: `app-${Date.now().toString(36)}`,
         name,
@@ -120,6 +120,8 @@ export const audioMock: MockFeature = {
       if (channel!.kind !== "app") return fail("only app channels can be removed");
       s.channels = s.channels.filter((ch) => ch.id !== c.channel);
       s.overrides = s.overrides.filter((o) => o.channelId !== c.channel);
+      // A talk on this channel alone ends with it; an allPushToTalk talk goes on without it.
+      if (typeof s.talk.active?.target === "object" && s.talk.active.target.channel === c.channel) s.talk.active = null;
       return ok;
     case "moveChannel": {
       if (!Number.isInteger(c.index) || c.index < 0 || c.index >= s.channels.length) return fail("index out of range");

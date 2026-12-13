@@ -94,7 +94,7 @@ impl Feature for Talk {
         let state = ctx.state();
         let call_ended = !self.call.update(now, chat_in_use) && was_in_call && state.talk.active.is_some();
         let peak = meters.channels.get(MIC_CHANNEL_ID).map_or(-120.0, |p| p[0].max(p[1]));
-        let talking = state.talk.active.is_some() || !state.talk.held.is_empty();
+        let talking = state.talk_reaches_mic();
         let eligible = !talking && chat_in_use && state.mic.active && state.mic_silent_in(MixId::Chat);
         let muted = self.speech.update(now, peak, eligible);
         if !release_due && !call_ended && muted == state.talk.muted_speech {
@@ -103,7 +103,7 @@ impl Feature for Talk {
         let before = state.clone();
         if release_due {
             self.release_at = None;
-            ctx.state_mut().talk.held.clear();
+            ctx.state_mut().talk.clear_held();
         }
         if call_ended {
             self.owner = None;

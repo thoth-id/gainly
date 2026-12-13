@@ -42,6 +42,8 @@
 		<select id="sound"></select>
 	</div>
 	<div id="talk-row" hidden>
+		<label for="talk-channel">Channel</label>
+		<select id="talk-channel"></select>
 		<label for="talk-mode">Talk</label>
 		<select id="talk-mode">
 			<option value="ptt-call">Push to talk to the call</option>
@@ -51,7 +53,7 @@
 			<option value="custom">Custom</option>
 		</select>
 		<label class="check"><input type="checkbox" id="talk-latch" /> Latch on tap</label>
-		<label class="check" id="ptt-row"><input type="checkbox" id="ptt" /> Call hears me only while I press</label>
+		<label class="check" id="ptt-row"><input type="checkbox" id="ptt" /> <span id="ptt-text"></span></label>
 		<div id="custom-row" hidden>
 			<fieldset>
 				<legend>Open (mic plays)</legend>
@@ -92,7 +94,7 @@
 		let uuid;
 		let kind;
 		let settings = {};
-		let options = { connected: false, channels: [], mixes: [], scenes: [], sounds: [], pushToTalkChat: false, privacyScene: null, discord: { inputs: [], outputs: [], ownInputs: [], ownOutputs: [], defaultInput: "" } };
+		let options = { connected: false, channels: [], mixes: [], scenes: [], sounds: [], pushToTalkChat: {}, privacyScene: null, discord: { inputs: [], outputs: [], ownInputs: [], ownOutputs: [], defaultInput: "" } };
 
 		window.connectElgatoStreamDeckSocket = (port, inUuid, registerEvent, _info, actionInfo) => {
 			uuid = inUuid;
@@ -178,8 +180,20 @@
 			const mode = settings.mode || "ptt-call";
 			$("talk-mode").value = mode;
 			$("talk-latch").checked = settings.latch !== false;
-			$("ptt-row").hidden = mode !== "ptt-call";
-			$("ptt").checked = options.pushToTalkChat;
+			const select = $("talk-channel");
+			select.replaceChildren(new Option("Mic", ""));
+			const mic = options.channels.find((c) => c.kind === "mic");
+			for (const channel of options.channels) if (channel.kind !== "mic") select.append(new Option(channel.name, channel.id));
+			select.append(new Option("All push-to-talk channels", "allPushToTalk"));
+			const current = settings.channel === mic?.id ? "" : settings.channel || "";
+			const missing = current !== "" && ![...select.options].some((o) => o.value === current);
+			if (missing) select.append(new Option("Missing channel", current));
+			select.value = current;
+			// The stored setting belongs to one channel, so the group target has none to change.
+			const pttChannel = current === "" ? mic?.id : current;
+			$("ptt-row").hidden = mode !== "ptt-call" || current === "allPushToTalk" || missing || pttChannel === undefined;
+			$("ptt-text").textContent = current === "" ? "Call hears me only while I press" : "Call hears this channel only while I press";
+			$("ptt").checked = options.pushToTalkChat[pttChannel] === true;
 			$("custom-row").hidden = mode !== "custom";
 			for (const box of document.querySelectorAll("[data-list]")) box.checked = (settings[box.dataset.list] || []).includes(box.value);
 		}
@@ -228,9 +242,10 @@
 		$("sound").onchange = (e) => save({ sound: e.target.value });
 		$("scene").onchange = (e) => save({ scene: e.target.value });
 		$("listen").onchange = (e) => save({ listen: e.target.value });
+		$("talk-channel").onchange = (e) => save({ channel: e.target.value || undefined });
 		$("talk-mode").onchange = (e) => save({ mode: e.target.value });
 		$("talk-latch").onchange = (e) => save({ latch: e.target.checked });
-		$("ptt").onchange = (e) => toPlugin({ event: "setPushToTalk", enabled: e.target.checked });
+		$("ptt").onchange = (e) => toPlugin({ event: "setPushToTalk", enabled: e.target.checked, channel: $("talk-channel").value || undefined });
 		$("privacy-scene").onchange = (e) => toPlugin({ event: "setPrivacyScene", sceneId: e.target.value || null });
 		for (const box of document.querySelectorAll("[data-list]")) {
 			box.onchange = () => {

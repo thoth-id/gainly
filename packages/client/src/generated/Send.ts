@@ -3,4 +3,8 @@
 /**
  * Volume and mute of one channel into one mix. Volume is the linear UI scale, 0.0 to 1.0.
  */
-export type Send = { volume: number, muted: boolean, };
+export type Send = { volume: number, muted: boolean, 
+/**
+ * Silent unless a talk opens it (ADR-0043). Missing in files saved before version 12.
+ */
+pushToTalk: boolean, };
