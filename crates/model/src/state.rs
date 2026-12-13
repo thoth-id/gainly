@@ -536,6 +536,15 @@ impl State {
         }
     }
 
+    /// Whether the talk plays the channel's send into the mix even when it is muted. A talk for
+    /// one channel opens any send of it; `allPushToTalk` only opens sends that have push-to-talk,
+    /// so it never overrides the stored mute of another send (ADR-0043).
+    pub fn talk_opens(&self, channel: &Channel, mix: MixId) -> bool {
+        self.talk_reaches(channel)
+            && self.talk.opens(mix)
+            && (!matches!(self.talk.target(), Some(TalkTarget::AllPushToTalk)) || channel.sends.get(mix).push_to_talk)
+    }
+
     /// Whether the channel's send into the mix is silent, given Privacy, the talk, push-to-talk
     /// and the stored mute. The order is the one of ADR-0043: Privacy (Mic only) wins, then a
     /// close, then an open, then push-to-talk, then the stored mute.
@@ -543,13 +552,11 @@ impl State {
         if self.privacy.enabled && channel.kind == ChannelKind::Mic {
             return true;
         }
-        if self.talk_reaches(channel) {
-            if self.talk.closes(mix) {
-                return true;
-            }
-            if self.talk.opens(mix) {
-                return false;
-            }
+        if self.talk_reaches(channel) && self.talk.closes(mix) {
+            return true;
+        }
+        if self.talk_opens(channel, mix) {
+            return false;
         }
         let send = channel.sends.get(mix);
         send.push_to_talk || send.muted

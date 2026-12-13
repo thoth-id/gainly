@@ -11,9 +11,12 @@ import { IconButton } from "../../shared/ui/IconButton.tsx";
 import { LevelCell } from "./LevelCell.tsx";
 import { Menu, type MenuItem } from "../../shared/ui/Menu.tsx";
 import { Badge } from "../../shared/ui/Badge.tsx";
+import { TalkButton } from "../talk/TalkButton.tsx";
+import { columnOnAir, columnSpec, columnTitle } from "../talk/talkSpec.ts";
 
 export function MixHeader({ mix, canHide, dial }: { mix: Mix; canHide: boolean; dial: boolean }): ReactNode {
-  const { online, send } = useCore();
+  const { state, online, send } = useCore();
+  const talkSpec = columnSpec(state, mix.id);
   const announce = useAnnounce();
   const [editing, setEditing] = useState(false);
   const { label, hint, icon } = MIX_META[mix.id];
@@ -50,6 +53,7 @@ export function MixHeader({ mix, canHide, dial }: { mix: Mix; canHide: boolean; 
             {destination}
           </span>
         </div>
+        {talkSpec && <TalkButton spec={talkSpec} label={`Talk in ${label}`} title={columnTitle(label, columnOnAir(state, mix.id))} onAir={columnOnAir(state, mix.id)} className="mx-ptt" />}
         <Menu label={`Options for ${label} mix`} items={menu} disabled={!online} />
       </div>
       {context.element}

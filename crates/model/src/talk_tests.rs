@@ -356,3 +356,33 @@ fn a_version_11_file_moves_push_to_talk_to_the_mic_sends() {
     assert_eq!(now["channels"][0]["sends"]["chat"]["pushToTalk"], true);
     let _ = fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn all_push_to_talk_opens_only_push_to_talk_sends_and_closes_every_reached_send() {
+    let mut state = State::new();
+    run(&mut state, json!({"type": "addChannel", "name": "Music"})).unwrap();
+    let music = state.channels.last().unwrap().id.clone();
+    run(&mut state, json!({"type": "setPushToTalk", "mix": "stream", "enabled": true, "channel": music})).unwrap();
+    run(&mut state, json!({"type": "setPushToTalk", "mix": "chat", "enabled": true})).unwrap();
+    run(&mut state, json!({"type": "setMute", "channel": music, "mix": "chat", "muted": true})).unwrap();
+    run(&mut state, json!({"type": "setMute", "channel": music, "mix": "stream", "muted": true})).unwrap();
+    run(&mut state, json!({"type": "setMute", "channel": "mic", "mix": "stream", "muted": true})).unwrap();
+    let silent = |state: &State, id: &str| MixId::ALL.map(|mix| state.send_silent(state.channel(id).unwrap(), mix));
+
+    run(&mut state, json!({"type": "talk", "open": ["chat", "stream"], "close": [], "target": "allPushToTalk"})).unwrap();
+    assert_eq!(silent(&state, &music), [false, true, false], "chat is muted without push-to-talk, stream opens");
+    assert_eq!(silent(&state, "mic"), [false, false, true], "the Mic follows the same rule: chat opens, a muted stream stays");
+    run(&mut state, json!({"type": "stopTalk"})).unwrap();
+    assert_eq!(silent(&state, &music), [false, true, false], "the release hold keeps the rule");
+    state.talk.clear_held();
+    assert_eq!(silent(&state, &music), [false, true, true]);
+
+    run(&mut state, json!({"type": "talk", "open": [], "close": ["personal", "stream"], "target": "allPushToTalk"})).unwrap();
+    assert_eq!(silent(&state, &music), [true, true, true]);
+    assert_eq!(silent(&state, "mic"), [true, true, true], "close silences every reached channel");
+
+    run(&mut state, json!({"type": "talk", "open": ["stream"], "close": [], "target": {"channel": music}})).unwrap();
+    assert_eq!(silent(&state, &music)[2], false, "a single channel opens a muted send as before");
+    run(&mut state, json!({"type": "talk", "open": ["stream"], "close": []})).unwrap();
+    assert_eq!(silent(&state, "mic")[2], false, "so does a talk for the Mic");
+}

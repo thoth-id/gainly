@@ -25,7 +25,9 @@ import { addMenuItems, ChainNotice, EffectRows } from "../effects/EffectRows.tsx
 import { useChainDrop } from "../effects/EffectDrag.tsx";
 import { addCommand, EFFECT_INFO } from "../effects/effectsLogic.ts";
 import { ChannelOnAir, TalkStatus } from "../talk/TalkControls.tsx";
-import { isPushToTalk, pushToTalkAnnouncement, pushToTalkCommand, pushToTalkIconLabel, pushToTalkIconTitle, pushToTalkOnAir, sendItems, sendMenuItems } from "../talk/talkLogic.ts";
+import { TalkButton } from "../talk/TalkButton.tsx";
+import { cellLabel, cellSpec, cellTitle, rowOnAir, rowSpec, rowTitle } from "../talk/talkSpec.ts";
+import { isPushToTalk, pushToTalkAnnouncement, pushToTalkCommand, pushToTalkOnAir, sendItems, sendMenuItems } from "../talk/talkLogic.ts";
 import { Tile } from "../../shared/ui/Tile.tsx";
 import { Toggle } from "../../shared/ui/Toggle.tsx";
 
@@ -104,6 +106,7 @@ export function ChannelRow({ channel, index, count, controls, layout, apps, item
   const subtitle = channelSubtitle(channel.kind, { micDevice: micDevice && displayName(micDevice), sounds: state.sounds.length });
   const glyph = channel.appearance.icon ?? CHANNEL_ICON[channel.kind];
   const edit = (): void => onEdit(true);
+  const talkSpec = rowSpec(state, channel);
   const onAir = (mix: MixId): boolean => pushToTalkOnAir(state, channel.id, mix);
 
   const badge = micOff ? (
@@ -141,6 +144,7 @@ export function ChannelRow({ channel, index, count, controls, layout, apps, item
                 onChange={() => void send({ type: "setMicEnabled", enabled: !mic.enabled })}
               />
             )}
+            {talkSpec && <TalkButton spec={talkSpec} label={`Talk on ${channel.name}`} title={rowTitle(channel, rowOnAir(state, channel))} onAir={rowOnAir(state, channel)} className="mx-ptt" />}
             <Menu className="mx-options" label={`Options for ${channel.name}`} items={menu} disabled={!online} />
           </div>
           {context.element}
@@ -185,15 +189,7 @@ export function ChannelRow({ channel, index, count, controls, layout, apps, item
               menu={{ label: `Options for ${channel.name} to ${label}`, items: sendItems(channel, mix.id, sendActions) }}
               pushToTalk={
                 isPushToTalk(channel, mix.id)
-                  ? {
-                      label: pushToTalkIconLabel(channel, label, onAir(mix.id)),
-                      title: pushToTalkIconTitle(channel, label, onAir(mix.id)),
-                      onAir: onAir(mix.id),
-                      onClick: () => {
-                        void send(pushToTalkCommand(channel, mix.id, false));
-                        announce(pushToTalkAnnouncement(channel, label, false));
-                      },
-                    }
+                  ? { spec: cellSpec(channel, mix.id), label: cellLabel(channel, label), title: cellTitle(channel, label, onAir(mix.id)), onAir: onAir(mix.id) }
                   : undefined
               }
             />

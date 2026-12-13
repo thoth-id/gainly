@@ -36,6 +36,12 @@ function SceneCard({ scene, index, count, live, editing, tabbable, onFocusCard, 
     { label: "Edit layers", icon: "layers", disabled: editing, onSelect: () => onEdit(scene.id) },
     { label: "Rename", icon: "edit", onSelect: () => setDialog("rename") },
     {
+      label: "Use for Privacy",
+      icon: "visibility_off",
+      checked: state.privacy.sceneId === scene.id,
+      onSelect: () => void send({ type: "setPrivacyScene", sceneId: state.privacy.sceneId === scene.id ? null : scene.id }),
+    },
+    {
       label: "Duplicate",
       icon: "content_copy",
       onSelect: () => void send({ type: "duplicateScene", scene: scene.id, name: `${scene.name} copy` }),

@@ -2,6 +2,7 @@ export * from "./format.ts";
 export * from "./icons.ts";
 export * from "./connection.ts";
 export * from "./protocol.ts";
+export * from "./talk.ts";
 export type * from "./generated/ActiveTalk.ts";
 export type * from "./generated/Appearance.ts";
 export type * from "./generated/AppOverride.ts";

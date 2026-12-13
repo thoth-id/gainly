@@ -8,7 +8,8 @@ import { Knob } from "../../shared/ui/Knob.tsx";
 import { Meter } from "../../shared/ui/Meter.tsx";
 import { Toggle } from "../../shared/ui/Toggle.tsx";
 import { Glyph } from "../../shared/ui/IconMark.tsx";
-import { Icon } from "../../shared/ui/Icon.tsx";
+import { TalkButton } from "../talk/TalkButton.tsx";
+import type { TalkSpec } from "@app/client";
 import { Menu, useContextMenu, type MenuItem } from "../../shared/ui/Menu.tsx";
 import type { ControlStyle } from "./controlStyle.ts";
 import type { IconName } from "../../shared/ui/Icon.tsx";
@@ -29,7 +30,7 @@ interface LevelCellProps {
   /** Shown left of the mute toggle while the send has push-to-talk; clicking it turns that off. */
   /** The options of this send, from the button after the mute toggle and from a right-click on the cell. */
   menu?: { label: string; items: MenuItem[] };
-  pushToTalk?: { label: string; title: string; onAir: boolean; onClick: () => void };
+  pushToTalk?: { spec: TalkSpec; label: string; title: string; onAir: boolean };
   children?: ReactNode;
 }
 
@@ -51,11 +52,7 @@ export function LevelCell({ controls, mixLabel, mixGlyph, mixId, label, value, m
   const level = <Meter bus={meters} source={meter} className="mx-meter" title={meterTitle} />;
   const mute = (
     <>
-      {pushToTalk && (
-        <button type="button" className="g-btn g-btn--sm g-btn--icon mx-ptt" data-air={pushToTalk.onAir} disabled={!online} aria-label={pushToTalk.label} title={pushToTalk.title} onClick={pushToTalk.onClick}>
-          <Icon name="mic" />
-        </button>
-      )}
+      {pushToTalk && <TalkButton spec={pushToTalk.spec} label={pushToTalk.label} title={pushToTalk.title} onAir={pushToTalk.onAir} className="mx-ptt" />}
       <Toggle
         data-mute
         icon={toggle.icon}

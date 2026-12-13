@@ -119,6 +119,21 @@ fn a_talk_for_all_push_to_talk_channels_opens_the_mic_and_every_channel_that_has
 }
 
 #[test]
+fn a_talk_for_all_push_to_talk_channels_leaves_muted_sends_without_it_alone() {
+    use audio::params::Mix;
+
+    let mut rig = devices_rig();
+    rig.run(Command::SetPushToTalk { mix: MixId::Stream, enabled: true, channel: Some("system".into()) });
+    rig.run(Command::SetMute { channel: "system".into(), mix: MixId::Personal, muted: true });
+    rig.run(Command::Talk { open: vec![MixId::Personal, MixId::Stream], close: vec![], latched: false, target: Some(TalkTarget::AllPushToTalk) });
+    assert!(system_gain(&rig, Mix::Stream).0 > 0.0, "the push-to-talk send opens");
+    assert_eq!(system_gain(&rig, Mix::Personal), (0.0, 0.0), "the muted send without it stays muted");
+    assert!(mic_gain(&rig, Mix::Personal).0 > 0.0, "an unmuted send is not touched");
+    rig.run(Command::Talk { open: vec![MixId::Personal], close: vec![], latched: false, target: Some(TalkTarget::Channel("system".into())) });
+    assert!(system_gain(&rig, Mix::Personal).0 > 0.0, "a single channel still opens a muted send");
+}
+
+#[test]
 fn privacy_mutes_the_mic_in_every_mix_but_not_other_channels() {
     use audio::params::Mix;
 

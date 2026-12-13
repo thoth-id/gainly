@@ -1,7 +1,7 @@
 import { CAPTURE_LABEL, captureState } from "../../shared/captureLogic.ts";
 import type { ReactNode } from "react";
 import type { MenuItem } from "../../shared/ui/Menu.tsx";
-import { MIX_IDS, type Channel, type Command, type MicStatus, type Mix, type MixId, type Privacy, type State, type Talk } from "@app/client";
+import { MIX_IDS, type Channel, type Command, type MicStatus, type Mix, type MixId, type Privacy, type Scene, type State, type Talk } from "@app/client";
 
 export type TalkStatus = "mutedSpeech" | "onAir" | "idle";
 
@@ -100,15 +100,6 @@ export function sendMenuItems(channel: Channel, mixes: readonly Mix[], handlers:
   return mixes.filter((m) => !m.hidden).flatMap((m): MenuItem[] => [{ kind: "heading", label: handlers.label(m.id), mark: handlers.mark(m) }, ...sendItems(channel, m.id, handlers)]);
 }
 
-/** The cell icon turns push-to-talk off, so its name says the state and the action. */
-export function pushToTalkIconLabel(channel: Channel, mixLabel: string, onAir: boolean): string {
-  return `${pushToTalkLabel(channel, mixLabel)}, ${onAir ? "on air" : "on"}. Turn off`;
-}
-
-export function pushToTalkIconTitle(channel: Channel, mixLabel: string, onAir: boolean): string {
-  return onAir ? `On air in ${mixLabel}. Click to turn push to talk off` : pushToTalkTitle(channel, mixLabel, true);
-}
-
 export function pushToTalkLabel(channel: Channel, mixLabel: string): string {
   return channel.kind === "mic" ? `Push to talk in ${mixLabel}` : `Push to talk for ${channel.name} in ${mixLabel}`;
 }
@@ -137,21 +128,13 @@ export function privacyAnnouncement(privacy: Privacy): string {
   return privacy.enabled ? "Privacy off" : "Privacy on";
 }
 
-export function talkToggleCommand(state: State): Command | null {
-  if (state.talk.active) return { type: "stopTalk" };
-  const mixes = micPushToTalkMixes(state);
-  if (mixes.length === 0) return null;
-  return { type: "talk", open: mixes, close: [], latched: true };
-}
-
-export function talkToggleTitle(state: State): string {
-  if (state.talk.active) return "A talk is running. Click to stop it";
-  if (micPushToTalkMixes(state).length === 0) return "Turn on push-to-talk in a mix first: Talk opens the mic in those mixes";
-  return "Open the mic in the push-to-talk mixes until you stop the talk";
-}
-
-export function talkToggleAnnouncement(talk: Talk): string {
-  return talk.active ? "Talk off" : "Talk on";
+/** The Privacy scene picker: each scene, and None to stay on the current scene, checked for the one in use. */
+export function privacySceneItems(privacy: Privacy, scenes: readonly Pick<Scene, "id" | "name">[], send: (command: Command) => void): MenuItem[] {
+  return [
+    ...scenes.map((scene): MenuItem => ({ label: scene.name, checked: privacy.sceneId === scene.id, onSelect: () => send({ type: "setPrivacyScene", sceneId: scene.id }) })),
+    { kind: "separator" },
+    { label: "None (stay on the scene)", checked: privacy.sceneId === null, onSelect: () => send({ type: "setPrivacyScene", sceneId: null }) },
+  ];
 }
 
 export type BadgeTone = "neutral" | "success" | "warning" | "danger" | "info";

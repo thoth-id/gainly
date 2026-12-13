@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import type { Channel, MixId, State, Talk, TalkTarget } from "@app/client";
+import type { Channel, Command, MixId, State, Talk, TalkTarget } from "@app/client";
 import { initialState, applyCommand } from "../../mock/testCore.ts";
 import {
   isOnAir,
@@ -11,19 +11,15 @@ import {
   privacyCommand,
   pushToTalkAnnouncement,
   pushToTalkCommand,
-  pushToTalkIconLabel,
-  pushToTalkIconTitle,
   pushToTalkOnAir,
   sendItems,
+  privacySceneItems,
   sendMenuItems,
   pushToTalkLabel,
   pushToTalkTitle,
   micBadge,
   talkBadge,
   talkStatus,
-  talkToggleAnnouncement,
-  talkToggleCommand,
-  talkToggleTitle,
 } from "./talkLogic.ts";
 
 const talk = (patch: Partial<Talk>): Talk => ({ active: null, mutedSpeech: false, ...patch });
@@ -73,17 +69,6 @@ test("the push-to-talk texts name the channel unless it is the Mic", () => {
   assert.equal(pushToTalkTitle(mic, "Chat", false), "Make the mic silent in Chat until a Talk key opens it");
   assert.equal(pushToTalkTitle(music, "Chat", false), "Make Music silent in Chat until a Talk key opens it");
   assert.equal(pushToTalkTitle(music, "Chat", true), "Music is silent in Chat unless a Talk key opens it. Click to turn off");
-});
-
-test("the cell icon names the state and the action, and says when it is on air", () => {
-  const s = initialState();
-  const mic = channelOf(s, "mic");
-  const music = channelOf(s, "app-2");
-  assert.equal(pushToTalkIconLabel(mic, "Chat", false), "Push to talk in Chat, on. Turn off");
-  assert.equal(pushToTalkIconLabel(music, "Chat", false), "Push to talk for Music in Chat, on. Turn off");
-  assert.equal(pushToTalkIconLabel(music, "Chat", true), "Push to talk for Music in Chat, on air. Turn off");
-  assert.equal(pushToTalkIconTitle(music, "Chat", false), "Music is silent in Chat unless a Talk key opens it. Click to turn off");
-  assert.equal(pushToTalkIconTitle(music, "Chat", true), "On air in Chat. Click to turn push to talk off");
 });
 
 test("a cell is on air when the talk reaches its channel and opens its mix", () => {
@@ -236,22 +221,6 @@ test("the mock rejects a talk that names an unknown mix", () => {
   assert.equal(applyCommand(s, { type: "talk", open: ["nope"], close: [] }).ok, false);
 });
 
-test("the Talk toggle latches a talk in the push-to-talk mixes and ends a running one", () => {
-  assert.equal(talkToggleCommand(withTalk([])), null);
-  assert.deepEqual(talkToggleCommand(withTalk(["chat", "stream"])), { type: "talk", open: ["chat", "stream"], close: [], latched: true });
-  const running = withTalk(["chat"], { active: { open: ["chat"], close: [], latched: true, target: { channel: "mic" } } });
-  assert.deepEqual(talkToggleCommand(running), { type: "stopTalk" });
-  assert.deepEqual(talkToggleCommand(withTalk([], { active: { open: ["stream"], close: [], latched: false, target: { channel: "mic" } } })), { type: "stopTalk" });
-});
-
-test("the Talk toggle explains why it is off and announces its change", () => {
-  assert.match(talkToggleTitle(withTalk([])), /push-to-talk in a mix/);
-  assert.match(talkToggleTitle(withTalk(["chat"])), /until you stop/);
-  assert.match(talkToggleTitle(withTalk([], { active: { open: ["chat"], close: [], latched: true, target: { channel: "mic" } } })), /Click to stop/);
-  assert.equal(talkToggleAnnouncement(talk({})), "Talk on");
-  assert.equal(talkToggleAnnouncement(talk({ active: { open: ["chat"], close: [], latched: true, target: { channel: "mic" } } })), "Talk off");
-});
-
 test("the mic badge puts unheard speech and a talk before the capture state", () => {
   const mic = { enabled: true, active: true, reasons: [] };
   assert.deepEqual(micBadge(mic, talk({ mutedSpeech: true }), true), { label: "You're muted", tone: "danger", dot: true });
@@ -260,4 +229,14 @@ test("the mic badge puts unheard speech and a talk before the capture state", ()
   assert.deepEqual(micBadge(mic, talk({}), false), { label: "Live", tone: "success", dot: true });
   assert.deepEqual(micBadge({ ...mic, active: false }, talk({}), false), { label: "Idle", tone: "neutral", dot: false });
   assert.deepEqual(micBadge({ ...mic, enabled: false }, talk({}), false), { label: "Off", tone: "neutral", dot: false });
+});
+
+test("the Privacy scene picker checks the scene in use and None, and sends the choice", () => {
+  const scenes = [{ id: "a", name: "BRB" }, { id: "b", name: "Away" }];
+  const sent: Command[] = [];
+  const view = (sceneId: string | null) => privacySceneItems({ enabled: false, sceneId }, scenes, (c) => sent.push(c)).map((i) => (i.kind === "separator" || i.kind === "heading" ? "-" : `${i.label}:${i.checked}`));
+  assert.deepEqual(view("b"), ["BRB:false", "Away:true", "-", "None (stay on the scene):false"]);
+  assert.deepEqual(view(null), ["BRB:false", "Away:false", "-", "None (stay on the scene):true"]);
+  for (const item of privacySceneItems({ enabled: false, sceneId: null }, scenes, (c) => sent.push(c))) if (item.kind !== "separator" && item.kind !== "heading") item.onSelect();
+  assert.deepEqual(sent, [{ type: "setPrivacyScene", sceneId: "a" }, { type: "setPrivacyScene", sceneId: "b" }, { type: "setPrivacyScene", sceneId: null }]);
 });

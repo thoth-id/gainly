@@ -50,8 +50,19 @@
 			<option value="call-only">Talk to the call only</option>
 			<option value="stream-only">Talk to the stream only</option>
 			<option value="cough">Cough (silence every mix)</option>
+			<option value="ptt-mixes">Open its push-to-talk mixes</option>
+			<option value="one-mix">Open one mix</option>
 			<option value="custom">Custom</option>
 		</select>
+		<div id="talk-mix-row" hidden>
+			<label for="talk-mix">Mix</label>
+			<select id="talk-mix">
+				<option value="personal">Personal</option>
+				<option value="chat">Chat</option>
+				<option value="stream">Stream</option>
+			</select>
+		</div>
+		<p id="talk-ptt-mixes-note" hidden>Opens the visible mixes where the channel has push-to-talk, as they are when you press. Set push-to-talk in the web app.</p>
 		<label class="check"><input type="checkbox" id="talk-latch" /> Latch on tap</label>
 		<label class="check" id="ptt-row"><input type="checkbox" id="ptt" /> <span id="ptt-text"></span></label>
 		<div id="custom-row" hidden>
@@ -195,6 +206,9 @@
 			$("ptt-text").textContent = current === "" ? "Call hears me only while I press" : "Call hears this channel only while I press";
 			$("ptt").checked = options.pushToTalkChat[pttChannel] === true;
 			$("custom-row").hidden = mode !== "custom";
+			$("talk-mix-row").hidden = mode !== "one-mix";
+			$("talk-mix").value = settings.mix || "chat";
+			$("talk-ptt-mixes-note").hidden = mode !== "ptt-mixes";
 			for (const box of document.querySelectorAll("[data-list]")) box.checked = (settings[box.dataset.list] || []).includes(box.value);
 		}
 
@@ -244,6 +258,7 @@
 		$("listen").onchange = (e) => save({ listen: e.target.value });
 		$("talk-channel").onchange = (e) => save({ channel: e.target.value || undefined });
 		$("talk-mode").onchange = (e) => save({ mode: e.target.value });
+		$("talk-mix").onchange = (e) => save({ mix: e.target.value });
 		$("talk-latch").onchange = (e) => save({ latch: e.target.checked });
 		$("ptt").onchange = (e) => toPlugin({ event: "setPushToTalk", enabled: e.target.checked, channel: $("talk-channel").value || undefined });
 		$("privacy-scene").onchange = (e) => toPlugin({ event: "setPrivacyScene", sceneId: e.target.value || null });
