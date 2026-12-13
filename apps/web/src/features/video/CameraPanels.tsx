@@ -3,6 +3,7 @@ import { useCore } from "../../core/core.tsx";
 import type { Permission } from "@app/client";
 import { captureState, CAPTURE_LABEL, videoStatusTitle, type CaptureState } from "../../shared/captureLogic.ts";
 import { Badge, type Tone } from "../../shared/ui/Badge.tsx";
+import { BadgeSlot } from "../../shared/ui/BadgeSlot.tsx";
 import { Button } from "../../shared/ui/Button.tsx";
 import { Switch } from "../../shared/ui/Switch.tsx";
 
@@ -12,9 +13,11 @@ export function VideoCaptureBadge(): ReactNode {
   const { video } = useCore().state;
   const state = captureState(video.enabled, video.active);
   return (
-    <Badge tone={CAPTURE_TONE[state]} dot={state === "live"} title={videoStatusTitle(video)}>
-      {CAPTURE_LABEL[state]}
-    </Badge>
+    <BadgeSlot labels={Object.values(CAPTURE_LABEL)}>
+      <Badge tone={CAPTURE_TONE[state]} dot={state === "live"} title={videoStatusTitle(video)}>
+        {CAPTURE_LABEL[state]}
+      </Badge>
+    </BadgeSlot>
   );
 }
 

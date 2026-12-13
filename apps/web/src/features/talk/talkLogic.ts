@@ -1,7 +1,7 @@
-import { CAPTURE_LABEL, captureState } from "../../shared/captureLogic.ts";
+import { CAPTURE_LABEL, captureState, channelCaptureTitle, micStatusTitle } from "../../shared/captureLogic.ts";
 import type { ReactNode } from "react";
 import type { MenuItem } from "../../shared/ui/Menu.tsx";
-import { MIX_IDS, type Channel, type Command, type MicStatus, type Mix, type MixId, type Privacy, type Scene, type State, type Talk } from "@app/client";
+import { MIX_IDS, type Channel, type Command, type Mix, type MixId, type Privacy, type Scene, type State, type Talk } from "@app/client";
 
 export type TalkStatus = "mutedSpeech" | "onAir" | "idle";
 
@@ -139,16 +139,27 @@ export function privacySceneItems(privacy: Privacy, scenes: readonly Pick<Scene,
 
 export type BadgeTone = "neutral" | "success" | "warning" | "danger" | "info";
 
-interface MicBadge {
+export interface StatusBadge {
   label: string;
   tone: BadgeTone;
   dot: boolean;
+  title: string;
 }
 
-export function micBadge(mic: MicStatus, talk: Talk, micOnAir: boolean): MicBadge {
-  const status = talkStatus(talk, micOnAir);
-  if (status === "mutedSpeech") return { label: talkBadge(status), tone: "danger", dot: true };
-  if (status === "onAir") return { label: talkBadge(status), tone: "success", dot: true };
-  const state = captureState(mic.enabled, mic.active);
-  return { label: CAPTURE_LABEL[state], tone: state === "live" ? "success" : "neutral", dot: state === "live" };
+/** Every label a badge slot can show. All rows share one width, the widest label's, so their meters end at the same place. */
+export const STATUS_BADGE_LABELS: readonly string[] = [talkBadge("mutedSpeech"), talkBadge("onAir"), ...Object.values(CAPTURE_LABEL)];
+
+/**
+ * The one badge of a channel row: the Mic shows unheard speech, then a talk, then Off, then Live or Idle; the other
+ * channels show a talk, then their capture state. The soundboard has no capture state.
+ */
+export function statusBadge(state: State, channel: Channel): StatusBadge | null {
+  const isMic = channel.kind === "mic";
+  const status = isMic ? talkStatus(state.talk, isOnAir(state, channel.id)) : isOnAir(state, channel.id) ? "onAir" : "idle";
+  const capture = isMic ? captureState(state.mic.enabled, state.mic.active) : captureState(true, channel.capture.active);
+  const reason = isMic ? micStatusTitle(state.mic) : channelCaptureTitle(channel.kind, channel.capture);
+  if (status === "mutedSpeech") return { label: talkBadge(status), tone: "danger", dot: true, title: talkBadgeTitle(status) };
+  if (status === "onAir") return { label: talkBadge(status), tone: "success", dot: true, title: `${talkBadgeTitle(status)}. ${reason}` };
+  if (channel.kind === "soundboard") return null;
+  return { label: CAPTURE_LABEL[capture], tone: capture === "live" ? "success" : "neutral", dot: capture === "live", title: reason };
 }

@@ -313,3 +313,23 @@ textarea,
 .g-switch::after {
   inset: -4px -2px;
 }
+
+/* Every label of the slot sits in one grid cell, the ghosts invisible, so the width never depends on the state shown. */
+.badge-slot {
+  display: inline-grid;
+  flex: none;
+  align-items: center;
+  justify-items: start;
+}
+
+.badge-slot[data-align="end"] {
+  justify-items: end;
+}
+
+.badge-slot > * {
+  grid-area: 1 / 1;
+}
+
+.badge-slot > .badge-ghost {
+  visibility: hidden;
+}

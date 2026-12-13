@@ -17,7 +17,8 @@ import {
   sendMenuItems,
   pushToTalkLabel,
   pushToTalkTitle,
-  micBadge,
+  statusBadge,
+  STATUS_BADGE_LABELS,
   talkBadge,
   talkStatus,
 } from "./talkLogic.ts";
@@ -221,14 +222,49 @@ test("the mock rejects a talk that names an unknown mix", () => {
   assert.equal(applyCommand(s, { type: "talk", open: ["nope"], close: [] }).ok, false);
 });
 
-test("the mic badge puts unheard speech and a talk before the capture state", () => {
-  const mic = { enabled: true, active: true, reasons: [] };
-  assert.deepEqual(micBadge(mic, talk({ mutedSpeech: true }), true), { label: "You're muted", tone: "danger", dot: true });
-  assert.deepEqual(micBadge(mic, talk({ active: { open: ["chat"], close: [], latched: false, target: { channel: "mic" } } }), true), { label: "On air", tone: "success", dot: true });
-  assert.deepEqual(micBadge(mic, talk({ active: { open: ["chat"], close: [], latched: false, target: { channel: "app-2" } } }), false), { label: "Live", tone: "success", dot: true });
-  assert.deepEqual(micBadge(mic, talk({}), false), { label: "Live", tone: "success", dot: true });
-  assert.deepEqual(micBadge({ ...mic, active: false }, talk({}), false), { label: "Idle", tone: "neutral", dot: false });
-  assert.deepEqual(micBadge({ ...mic, enabled: false }, talk({}), false), { label: "Off", tone: "neutral", dot: false });
+const active = (target: TalkTarget): Talk["active"] => ({ open: ["chat"], close: [], latched: false, target });
+
+function badgeOf(id: string, patch: Partial<Talk>, mic: Partial<State["mic"]> = {}): ReturnType<typeof statusBadge> {
+  const s = initialState();
+  s.talk = talk(patch);
+  s.mic = { ...s.mic, enabled: true, active: true, ...mic };
+  return statusBadge(s, channelOf(s, id));
+}
+
+test("the Mic badge shows unheard speech, then a talk, then Off, then Live or Idle", () => {
+  const onAir = { active: active({ channel: "mic" }) };
+  assert.equal(badgeOf("mic", { mutedSpeech: true, ...onAir })?.label, "You're muted");
+  assert.equal(badgeOf("mic", { mutedSpeech: true, ...onAir })?.tone, "danger");
+  assert.equal(badgeOf("mic", onAir, { enabled: false })?.label, "On air");
+  assert.equal(badgeOf("mic", {}, { enabled: false })?.label, "Off");
+  assert.equal(badgeOf("mic", { active: active({ channel: "app-2" }) })?.label, "Live");
+  assert.deepEqual(badgeOf("mic", {})?.dot, true);
+  assert.equal(badgeOf("mic", {}, { active: false })?.label, "Idle");
+  assert.match(badgeOf("mic", onAir)?.title ?? "", /A talk is running.*Open because|A talk is running.*Closed/);
+});
+
+test("another channel shows On air while a talk reaches it, then its capture state", () => {
+  const s = initialState();
+  const other = s.channels.find((c) => c.kind !== "mic" && c.kind !== "soundboard")!;
+  s.talk = talk({ active: active({ channel: other.id }) });
+  assert.equal(statusBadge(s, other)?.label, "On air");
+  s.talk = talk({ mutedSpeech: true });
+  assert.notEqual(statusBadge(s, other)?.label, "On air");
+  assert.ok(["Live", "Idle"].includes(statusBadge(s, other)?.label ?? ""));
+});
+
+test("the soundboard has a badge only while a talk reaches it", () => {
+  const s = initialState();
+  const board = s.channels.find((c) => c.kind === "soundboard")!;
+  assert.equal(statusBadge(s, board), null);
+  s.talk = talk({ active: active("allPushToTalk") });
+  assert.equal(statusBadge(s, board), null);
+  board.sends.chat.pushToTalk = true;
+  assert.equal(statusBadge(s, board)?.label, "On air");
+});
+
+test("every badge slot lists the labels of every state", () => {
+  assert.deepEqual(STATUS_BADGE_LABELS, ["You're muted", "On air", "Live", "Idle", "Off"]);
 });
 
 test("the Privacy scene picker checks the scene in use and None, and sends the choice", () => {

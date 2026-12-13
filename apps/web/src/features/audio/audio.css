@@ -188,7 +188,8 @@ span.mx-name-btn {
   width: 100%;
 }
 
-.mx-control.mx-meter-line {
+.mx-control.mx-meter-line,
+.mx-control.mx-knob {
   flex: none;
 }
 

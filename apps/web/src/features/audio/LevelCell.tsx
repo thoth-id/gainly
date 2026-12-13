@@ -35,7 +35,7 @@ interface LevelCellProps {
 }
 
 // One cell of the send matrix: a fader or a knob with its percent and the toggle of the send (or the mute of a mix
-// master), and the post-fader meter. With faders the meter takes its own full-width line. [data-mix-cell] and [data-mute] are what the M and [ ] shortcuts look for.
+// master), and the post-fader meter. The buttons share the line of the percent and the meter runs under them. [data-mix-cell] and [data-mute] are what the M and [ ] shortcuts look for.
 export function LevelCell({ controls, mixLabel, mixGlyph, mixId, label, value, muted, dim, meter, meterTitle, toggle, onVolume, pushToTalk, menu, children }: LevelCellProps): ReactNode {
   const { online, meters } = useCore();
   const percent = volumePercent(value);
@@ -74,16 +74,22 @@ export function LevelCell({ controls, mixLabel, mixGlyph, mixId, label, value, m
       </span>
       {controls === "knobs" ? (
         <div className="mx-line">
-          <div className="mx-control" data-dim={dim}>
+          <div className="mx-control mx-knob" data-dim={dim}>
             <Knob label={label} value={value} muted={muted} disabled={!online} onChange={onVolume} />
-            <div className="mx-stack">
-              <span className="mx-percent" aria-hidden="true">
-                {percent}%
-              </span>
+          </div>
+          <div className="mx-stack">
+            <div className="mx-line">
+              <div className="mx-control" data-dim={dim}>
+                <span className="mx-percent" aria-hidden="true">
+                  {percent}%
+                </span>
+              </div>
+              {mute}
+            </div>
+            <div className="mx-control mx-meter-line" data-dim={dim}>
               {level}
             </div>
           </div>
-          {mute}
         </div>
       ) : (
         <>

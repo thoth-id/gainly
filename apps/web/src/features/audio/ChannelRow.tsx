@@ -1,6 +1,5 @@
 import { useState, type ReactNode } from "react";
 import { useAnnounce } from "../../shared/announce.tsx";
-import { captureState, channelCaptureTitle, micStatusTitle } from "../../shared/captureLogic.ts";
 import type { ControlStyle } from "./controlStyle.ts";
 import type { MatrixLayout } from "./layout.ts";
 import { useCore } from "../../core/core.tsx";
@@ -13,7 +12,6 @@ import { volumePercent, type Channel, type MixId } from "@app/client";
 import { acceptsApps, type AppItem } from "./routing.ts";
 import type { GripProps, ItemAttrs } from "../../shared/hooks/useReorder.ts";
 import { AppIcon } from "../../shared/ui/AppIcon.tsx";
-import { CaptureBadge } from "../../shared/ui/CaptureBadge.tsx";
 import { ConfirmDialog } from "../../shared/ui/Dialog.tsx";
 import { EditDialog } from "../../shared/ui/EditDialog.tsx";
 import { LevelCell } from "./LevelCell.tsx";
@@ -24,7 +22,7 @@ import { ReorderGrip } from "../../shared/ui/ReorderGrip.tsx";
 import { addMenuItems, ChainNotice, EffectRows } from "../effects/EffectRows.tsx";
 import { useChainDrop } from "../effects/EffectDrag.tsx";
 import { addCommand, EFFECT_INFO } from "../effects/effectsLogic.ts";
-import { ChannelOnAir, TalkStatus } from "../talk/TalkControls.tsx";
+import { ChannelBadge, TalkStatus } from "../talk/TalkControls.tsx";
 import { TalkButton } from "../talk/TalkButton.tsx";
 import { cellLabel, cellSpec, cellTitle, rowOnAir, rowSpec, rowTitle } from "../talk/talkSpec.ts";
 import { isPushToTalk, pushToTalkAnnouncement, pushToTalkCommand, pushToTalkOnAir, sendItems, sendMenuItems } from "../talk/talkLogic.ts";
@@ -109,14 +107,6 @@ export function ChannelRow({ channel, index, count, controls, layout, apps, item
   const talkSpec = rowSpec(state, channel);
   const onAir = (mix: MixId): boolean => pushToTalkOnAir(state, channel.id, mix);
 
-  const badge = micOff ? (
-    <CaptureBadge state="off" title={micStatusTitle(state.mic)} />
-  ) : mic ? (
-    <CaptureBadge state={captureState(mic.enabled, mic.active)} title={micStatusTitle(mic)} />
-  ) : channel.kind !== "soundboard" ? (
-    <CaptureBadge state={captureState(true, channel.capture.active)} title={channelCaptureTitle(channel.kind, channel.capture)} />
-  ) : null;
-
   return (
     <>
       <li role="row" className="mx-row" data-strip data-channel-id={channel.id} data-kind={channel.kind} data-off={micOff ? "true" : undefined} data-fx-drop={chainDrop.slot === 0 && channel.effects.length === 0 ? "after" : undefined} data-fx-bad={chainDrop.reason !== null || undefined} tabIndex={-1} {...itemAttrs} {...context.props}>
@@ -150,10 +140,10 @@ export function ChannelRow({ channel, index, count, controls, layout, apps, item
           {context.element}
           <div className="mx-line">
             <Meter bus={meters} source={{ kind: "channel", id: channel.id }} className="mx-meter" title="Input level" />
-            {badge}
+            <ChannelBadge state={state} channel={channel} />
           </div>
           <ChainNotice channelId={channel.id} />
-          {mic ? <TalkStatus state={state} micId={channel.id} /> : <ChannelOnAir state={state} channel={channel} />}
+          {mic && <TalkStatus state={state} micId={channel.id} />}
         </div>
         {layout === "stacked" && <EffectRows channel={channel} controls={controls} inline />}
         {state.mixes.map((mix) => {
