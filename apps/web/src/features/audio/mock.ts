@@ -34,13 +34,13 @@ export const audioMock: MockFeature = {
     return {
       engine: { running: true, driverInstalled: true, sampleRate: 48000, xruns: 0, message: null },
       channels: [
-        { id: "mic", name: "Mic", kind: "mic", sends: { personal: send(), chat: send(), stream: send() }, appearance: { ...NO_APPEARANCE }, capture: { active: false, reasons: [] }, effects: sampleChain("mic") },
-        { id: "system", name: "System", kind: "system", sends: { personal: send(), chat: send(true), stream: send() }, appearance: { ...NO_APPEARANCE }, capture: { active: false, reasons: [] }, effects: sampleChain("system") },
-        { id: "alerts", name: "Alerts", kind: "alerts", sends: { personal: send(), chat: send(true), stream: send(true) }, appearance: { ...NO_APPEARANCE }, capture: { active: false, reasons: [] }, effects: sampleChain("alerts") },
-        { id: "soundboard", name: "Soundboard", kind: "soundboard", sends: { personal: send(), chat: send(), stream: send() }, appearance: { ...NO_APPEARANCE }, capture: { active: false, reasons: [] }, effects: sampleChain("soundboard") },
-        { id: "app-1", name: "Browser", kind: "app", sends: { personal: send(), chat: send(true), stream: send() }, appearance: { icon: "globe", color: "blue" }, capture: { active: false, reasons: [] }, effects: sampleChain("app-1") },
-        { id: "app-2", name: "Music", kind: "app", sends: { personal: send(), chat: send(true), stream: { volume: 0, muted: false, pushToTalk: false } }, appearance: { icon: "music", color: "purple" }, capture: { active: false, reasons: [] }, effects: sampleChain("app-2") },
-        { id: "app-3", name: "Voice", kind: "app", sends: { personal: send(), chat: send(), stream: send(true) }, appearance: { icon: "phone", color: "green" }, capture: { active: false, reasons: [] }, effects: sampleChain("app-3") },
+        { id: "mic", name: "Mic", kind: "mic", muted: false, sends: { personal: send(), chat: send(), stream: send() }, appearance: { ...NO_APPEARANCE }, capture: { active: false, reasons: [] }, effects: sampleChain("mic") },
+        { id: "system", name: "System", kind: "system", muted: false, sends: { personal: send(), chat: send(true), stream: send() }, appearance: { ...NO_APPEARANCE }, capture: { active: false, reasons: [] }, effects: sampleChain("system") },
+        { id: "alerts", name: "Alerts", kind: "alerts", muted: false, sends: { personal: send(), chat: send(true), stream: send(true) }, appearance: { ...NO_APPEARANCE }, capture: { active: false, reasons: [] }, effects: sampleChain("alerts") },
+        { id: "soundboard", name: "Soundboard", kind: "soundboard", muted: false, sends: { personal: send(), chat: send(), stream: send() }, appearance: { ...NO_APPEARANCE }, capture: { active: false, reasons: [] }, effects: sampleChain("soundboard") },
+        { id: "app-1", name: "Browser", kind: "app", muted: false, sends: { personal: send(), chat: send(true), stream: send() }, appearance: { icon: "globe", color: "blue" }, capture: { active: false, reasons: [] }, effects: sampleChain("app-1") },
+        { id: "app-2", name: "Music", kind: "app", muted: false, sends: { personal: send(), chat: send(true), stream: { volume: 0, muted: false, pushToTalk: false } }, appearance: { icon: "music", color: "purple" }, capture: { active: false, reasons: [] }, effects: sampleChain("app-2") },
+        { id: "app-3", name: "Voice", kind: "app", muted: false, sends: { personal: send(), chat: send(), stream: send(true) }, appearance: { icon: "phone", color: "green" }, capture: { active: false, reasons: [] }, effects: sampleChain("app-3") },
       ],
       mixes: [
         { id: "personal", name: "Personal", volume: 1, muted: false, destination: "Headphones", appearance: { ...NO_APPEARANCE }, hidden: false },
@@ -84,6 +84,9 @@ export const audioMock: MockFeature = {
     case "setMute":
       channel!.sends[c.mix].muted = c.muted;
       return ok;
+    case "setChannelMute":
+      channel!.muted = c.muted;
+      return ok;
     case "setMixVolume":
       if (!validVolume(c.volume)) return fail("volume out of range");
       mixOf(c.mix)!.volume = c.volume;
@@ -104,6 +107,7 @@ export const audioMock: MockFeature = {
         name,
         kind: "app",
         sends: { personal: { ...sends }, chat: { ...sends, muted: true }, stream: { ...sends } },
+        muted: false,
         appearance: { ...NO_APPEARANCE },
         capture: { active: false, reasons: [] },
         effects: [],

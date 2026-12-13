@@ -6,6 +6,7 @@ const appearance = { icon: null, color: null };
 export const SAMPLE_COMMANDS: Record<Command["type"], Command> = {
   setVolume: { type: "setVolume", channel: "mic", mix: "personal", volume: 0.5 },
   adjustVolume: { type: "adjustVolume", channel: "mic", mix: "personal", delta: 0.1 },
+  setChannelMute: { type: "setChannelMute", channel: "mic", muted: true },
   setMute: { type: "setMute", channel: "mic", mix: "personal", muted: true },
   setMixVolume: { type: "setMixVolume", mix: "personal", volume: 0.5 },
   setMixMute: { type: "setMixMute", mix: "personal", muted: true },

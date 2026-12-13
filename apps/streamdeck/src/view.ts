@@ -9,6 +9,14 @@ export type ChannelSettings = {
 	mix?: MixId;
 };
 
+// The Mute key mutes one send, or with "all" the whole channel in every mix.
+export const ALL_MIXES = "all";
+
+export type MuteSettings = {
+	channel?: string;
+	mix?: MixId | typeof ALL_MIXES;
+};
+
 // "mix" is the speaker of a whole-mix key; the rest are the channel's own glyph.
 type KeyIcon = GlyphId | "mix";
 
@@ -89,13 +97,19 @@ function look(appearance: Appearance, fallback: GlyphId): { icon: GlyphId } {
 }
 
 // blinkOn is the current half of the 500 ms blink; the mic key blinks red while the core hears speech that no mix plays.
-export function muteKeyView(state: State | null, settings: ChannelSettings, blinkOn = false): KeyView {
+export function muteKeyView(state: State | null, settings: MuteSettings, blinkOn = false): KeyView {
 	if (!state) return { kind: "offline" };
 	const channel = findChannel(state, settings.channel);
 	if (!channel) return { kind: "missing", label: "Set channel" };
-	const send = channel.sends[settings.mix ?? "personal"];
+	const muted = settings.mix === ALL_MIXES ? channel.muted : channel.sends[settings.mix ?? "personal"].muted;
 	const speechMuted = channel.kind === "mic" && state.talk.mutedSpeech && blinkOn;
-	return { kind: "ready", title: channel.name, muted: send.muted, ...look(channel.appearance, CHANNEL_GLYPH[channel.kind]), ...(speechMuted ? { speechMuted } : {}) };
+	return { kind: "ready", title: channel.name, muted, ...look(channel.appearance, CHANNEL_GLYPH[channel.kind]), ...(speechMuted ? { speechMuted } : {}) };
+}
+
+export function muteCommand(channel: Channel, settings: MuteSettings): Command {
+	if (settings.mix === ALL_MIXES) return { type: "setChannelMute", channel: channel.id, muted: !channel.muted };
+	const mix = settings.mix ?? "personal";
+	return { type: "setMute", channel: channel.id, mix, muted: !channel.sends[mix].muted };
 }
 
 export function mixMuteKeyView(state: State | null, settings: ChannelSettings): KeyView {

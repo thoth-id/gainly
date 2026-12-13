@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { Effect } from "@app/client";
 import { activeSends, audioTarget, buildAudioFlow, buildVideoFlow, CLOSED_ID, curvePath, joinNames, describeNode, edgePaths, factsOf, inPort, linkedTo, navigate, nodeMap, outPort, pathOf, relativeBox, viewOf, type FlowEdge } from "./flowLogic.ts";
-import { initialState } from "../../mock/testCore.ts";
+import { initialState, applyCommand } from "../../mock/testCore.ts";
 
 test("ports sit on the middle of the right and left edges", () => {
   const box = { left: 10, top: 20, width: 100, height: 40 };
@@ -171,6 +171,20 @@ test("joinNames reads as a sentence", () => {
   assert.equal(joinNames(["Personal"]), "Personal");
   assert.equal(joinNames(["Personal", "Stream"]), "Personal and Stream");
   assert.equal(joinNames(["Personal", "Chat", "Stream"]), "Personal, Chat and Stream");
+});
+
+test("a muted channel has no active sends and its edges are dashed and labelled", () => {
+  const state = initialState();
+  const music = state.channels.find((c) => c.id === "app-2")!;
+  applyCommand(state, { type: "setChannelMute", channel: music.id, muted: true });
+  assert.deepEqual(activeSends(music, state.mixes), []);
+  const model = buildAudioFlow(state);
+  const card = nodeMap(model).get("ch:app-2")!;
+  assert.equal(card.muted, true);
+  assert.equal(card.meta, "Muted in all mixes");
+  const edges = model.edges.filter((e) => e.from === "ch:app-2" && e.to.startsWith("mix:"));
+  assert.ok(edges.length > 0 && edges.every((e) => e.line === "dashed" && e.label === "channel muted"));
+  assert.equal(music.sends.personal.muted, false);
 });
 
 test("activeSends skips muted sends and sends at 0", () => {

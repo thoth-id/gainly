@@ -466,7 +466,7 @@ impl AudioRuntime {
         let on = |id: MixId| {
             let (send, mix) = (channel.sends.get(id), state.mix(id));
             let muted = send.muted && !state.talk_opens(channel, id);
-            !muted && send.volume > 0.0 && !mix.muted && mix.volume > 0.0
+            !channel.muted && !muted && send.volume > 0.0 && !mix.muted && mix.volume > 0.0
         };
         // Heard in the headphones: the listened mix's send is on and, for a mix heard in place
         // of Personal, the Personal master lets it through.

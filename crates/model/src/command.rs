@@ -37,6 +37,9 @@ pub enum Command {
     /// Dials. The result is clamped to 0..1.
     AdjustVolume { channel: String, mix: MixId, delta: f32 },
     SetMute { channel: String, mix: MixId, muted: bool },
+    /// Silences the channel in every mix, whatever its send mutes say, and restores them when
+    /// turned off (ADR-0044).
+    SetChannelMute { channel: String, muted: bool },
     SetMixVolume { mix: MixId, volume: f32 },
     SetMixMute { mix: MixId, muted: bool },
     /// Hides a mix from clients. At least one mix must stay visible.
@@ -337,6 +340,9 @@ pub fn apply(state: &mut State, command: Command) -> Result<(), CommandError> {
         Command::SetMute { channel, mix, muted } => {
             channel_mut(state, &channel)?.sends.get_mut(mix).muted = muted;
         }
+        Command::SetChannelMute { channel, muted } => {
+            channel_mut(state, &channel)?.muted = muted;
+        }
         Command::SetMixVolume { mix, volume } => {
             let volume = checked_volume(volume)?;
             mix_mut(state, mix).volume = volume;
@@ -365,6 +371,7 @@ pub fn apply(state: &mut State, command: Command) -> Result<(), CommandError> {
                 name,
                 kind: ChannelKind::App,
                 sends: Sends::default(),
+                muted: false,
                 appearance: Appearance::default(),
                 capture: CaptureStatus::default(),
                 effects: Vec::new(),

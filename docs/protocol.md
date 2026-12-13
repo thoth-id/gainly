@@ -209,7 +209,8 @@ interface Channel {
   id: string;                   // "mic", "system", "alerts", "soundboard", or a generated id for app channels
   name: string;
   kind: "mic" | "system" | "alerts" | "soundboard" | "app";
-  sends: Record<MixId, { volume: number; muted: boolean }>;  // volume 0.0..1.0 (linear UI scale, mapped to dB in the engine)
+  muted: boolean;               // silences the channel in every mix and keeps the send mutes; ADR-0044. Stored, default false
+  sends: Record<MixId, { volume: number; muted: boolean; pushToTalk: boolean }>;  // volume 0.0..1.0 (linear UI scale, mapped to dB in the engine)
   appearance: Appearance;
   effects: Effect[];            // the effect chain, first to last; see Effect chains below. Stored (state version 11), default []
 }
@@ -263,6 +264,7 @@ type Command =
   | { type: "setVolume"; channel: string; mix: MixId; volume: number }
   | { type: "adjustVolume"; channel: string; mix: MixId; delta: number }   // dials; result clamped to 0..1
   | { type: "setMute"; channel: string; mix: MixId; muted: boolean }
+  | { type: "setChannelMute"; channel: string; muted: boolean }          // all mixes at once, send mutes untouched; errors for an unknown channel
   | { type: "setMixVolume"; mix: MixId; volume: number }
   | { type: "setMixMute"; mix: MixId; muted: boolean }
   | { type: "setMixHidden"; mix: MixId; hidden: boolean }               // at least one mix must stay visible
@@ -327,7 +329,7 @@ interface Privacy {
 }
 ```
 
-- Effective send of a channel in a mix, first rule that applies: Privacy silences it (Mic only); when the talk in progress or its release hold targets the channel, a `close` silences it and an `open` plays it even when the send is muted (with `allPushToTalk`, only a send that has `pushToTalk` in that mix); the send's `pushToTalk` silences it; the send's stored mute silences it; otherwise it plays at the send's volume. The mix's own mute still applies. The send meters follow the effective gain. With `allPushToTalk` the target is read each time the gains are set, so a channel that gets push-to-talk during the talk joins it, and removing the channel a talk targets (a single `channel` target) ends that talk and its release hold; an `allPushToTalk` talk goes on without it.
+- Effective send of a channel in a mix, first rule that applies: the channel's `muted` silences it, even during a talk; Privacy silences it (Mic only); when the talk in progress or its release hold targets the channel, a `close` silences it and an `open` plays it even when the send is muted (with `allPushToTalk`, only a send that has `pushToTalk` in that mix); the send's `pushToTalk` silences it; the send's stored mute silences it; otherwise it plays at the send's volume. The mix's own mute still applies. The send meters follow the effective gain. With `allPushToTalk` the target is read each time the gains are set, so a channel that gets push-to-talk during the talk joins it, and removing the channel a talk targets (a single `channel` target) ends that talk and its release hold; an `allPushToTalk` talk goes on without it.
 - With `allPushToTalk`, an `open` of a mix only plays the sends that have `pushToTalk` in that mix (the Mic's included) and leaves the stored mute of every other send alone. A talk for one channel, or with no `target`, still plays a muted send in an `open` mix.
 - With `allPushToTalk`, a `close` of a mix silences every reached channel in that mix, even one that has push-to-talk only in other mixes; an `open` plays them all there.
 - `talk { open, close, latched, target? }` starts a talk and replaces the one in progress. `target` is `{ "channel": "<id>" }` or `"allPushToTalk"`; absent it is the Mic, so older clients keep working, and `active.target` always shows the resolved value. `latched` (default false) is set by a client whose short press latched the talk, and is only for display; the client decides tap or hold. `stopTalk` ends it: the `open` mixes stay open for 200 ms more (the release hold, so the end of a word is not cut) and the `close` mixes reopen at once. A new talk during the hold cancels the release. Neither is stored.
@@ -339,6 +341,7 @@ interface Privacy {
 - `setPrivacy { enabled: true }` ends the talk in progress (and its release hold), remembers the active scene, switches to `privacy.sceneId` when it is set and exists, and silences the mic in every mix; a `talk` sent during Privacy does not open the mic. `enabled: false` goes back to the remembered scene if it still exists and lifts the mute. A scene chosen with `setActiveScene` during Privacy stays when it ends. If the remembered scene is removed, the scene that takes its place is restored (none when that is the privacy scene). `state.json` keeps the remembered scene as the active one while Privacy is on. `setPrivacyScene` changes the stored scene (null for none); removing that scene sets it to null.
 - When the call ends (no app uses Virtual Chat any more, 3 s after the last use like the mic's hold), the core ends any talk. Privacy stays on until a client turns it off.
 - `mutedSpeech` is not computed while a talk runs or its release hold lasts.
+- A channel with `muted` does not keep its source open for its sends, like a channel whose sends are all muted. A muted Mic counts as silent in Chat for `mutedSpeech`. It is separate from `mic.enabled`, which closes the device.
 - Errors: `setPrivacyScene` with an unknown scene; `setPushToTalk` or `talk` naming an unknown channel.
 - Versions: a file older than version 12 has its `pushToTalk` mix list moved to the Mic's sends; the old top-level field is no longer written.
 

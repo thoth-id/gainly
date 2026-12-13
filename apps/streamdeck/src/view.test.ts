@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { ICON_PATHS, type Discord, type Effect, type Meters, type Mix, type MixId, type State, type TalkTarget } from "@app/client";
 import { brand } from "./generated/brand.ts";
-import { dialCard, dialDelta, dialGauge, dialIcon, dialView, keyImage, meterPercent, mixMuteKeyView, muteKeyView, nextMix, sceneCommand, sceneKeyView, soundCommand, soundKeyImage, soundKeyView, statusImage, stopAllSoundsKeyView, listenCommand, listenKeyView, nextListen, pauseMediaCommand, pauseMediaKeyView, inspectorCommand, privacyCommand, privacyKeyView, noiseCommand, noiseKeyCard, noiseKeyImage, noiseKeyView, talkCommand, talkKeyCard, talkKeyImage, talkKeyView, keyCard, soundKeyCard, stateKeyCard, openUiCard, statusCard, talkMixes, talkSpec, talkIsLatchedHere, ALL_PUSH_TO_TALK, TalkGesture, type TalkSettings, TAP_MS, VIRTUAL_CHAT_UID, discordDeafenCommand, discordDeafenKeyView, discordDevicesCommand, discordDevicesKeyView, discordMuteCommand, discordMuteKeyView, resolveDiscordDevice } from "./view.ts";
+import { dialCard, dialDelta, dialGauge, dialIcon, dialView, keyImage, meterPercent, mixMuteKeyView, muteKeyView, muteCommand, nextMix, sceneCommand, sceneKeyView, soundCommand, soundKeyImage, soundKeyView, statusImage, stopAllSoundsKeyView, listenCommand, listenKeyView, nextListen, pauseMediaCommand, pauseMediaKeyView, inspectorCommand, privacyCommand, privacyKeyView, noiseCommand, noiseKeyCard, noiseKeyImage, noiseKeyView, talkCommand, talkKeyCard, talkKeyImage, talkKeyView, keyCard, soundKeyCard, stateKeyCard, openUiCard, statusCard, talkMixes, talkSpec, talkIsLatchedHere, ALL_PUSH_TO_TALK, TalkGesture, type TalkSettings, TAP_MS, VIRTUAL_CHAT_UID, discordDeafenCommand, discordDeafenKeyView, discordDevicesCommand, discordDevicesKeyView, discordMuteCommand, discordMuteKeyView, resolveDiscordDevice } from "./view.ts";
 
 const send = (volume: number, muted: boolean) => ({ volume, muted, pushToTalk: false });
 const idle = { active: false, reasons: [] };
@@ -27,6 +27,7 @@ const state: State = {
 			id: "mic",
 			name: "Mic",
 			kind: "mic",
+			muted: false,
 			sends: { personal: send(1, false), chat: send(0.5, true), stream: send(0.25, false) },
 			appearance: { icon: null, color: null },
 			capture: idle,
@@ -36,6 +37,7 @@ const state: State = {
 			id: "alerts",
 			name: "Alerts",
 			kind: "alerts",
+			muted: false,
 			sends: { personal: send(1, false), chat: send(1, true), stream: send(1, true) },
 			appearance: { icon: null, color: null },
 			capture: idle,
@@ -45,6 +47,7 @@ const state: State = {
 			id: "music",
 			name: "Music",
 			kind: "app",
+			muted: false,
 			sends: { personal: send(1, false), chat: send(1, false), stream: send(1, false) },
 			appearance: { icon: "music", color: "purple" },
 			capture: idle,
@@ -114,6 +117,19 @@ test("meterPercent maps dBFS to a bar", () => {
 	assert.equal(meterPercent([-30, -45]), 50);
 	assert.equal(meterPercent([0, -10]), 100);
 	assert.equal(meterPercent([6, 6]), 100);
+});
+
+test("a mute key on all mixes follows and toggles the channel mute", () => {
+	const mic = state.channels.find((c) => c.id === "mic")!;
+	const muted: State = { ...state, channels: state.channels.map((c) => (c.id === "mic" ? { ...c, muted: true } : c)) };
+	assert.deepEqual(muteKeyView(state, { channel: "mic", mix: "all" }), { kind: "ready", title: "Mic", muted: false, icon: "mic" });
+	assert.deepEqual(muteKeyView(muted, { channel: "mic", mix: "all" }), { kind: "ready", title: "Mic", muted: true, icon: "mic" });
+	assert.deepEqual(muteKeyView(muted, { channel: "mic", mix: "chat" }), { kind: "ready", title: "Mic", muted: true, icon: "mic" });
+	assert.deepEqual(muteKeyView(muted, { channel: "mic", mix: "personal" }), { kind: "ready", title: "Mic", muted: false, icon: "mic" });
+	assert.deepEqual(muteCommand(mic, { mix: "all" }), { type: "setChannelMute", channel: "mic", muted: true });
+	assert.deepEqual(muteCommand({ ...mic, muted: true }, { mix: "all" }), { type: "setChannelMute", channel: "mic", muted: false });
+	assert.deepEqual(muteCommand(mic, { mix: "chat" }), { type: "setMute", channel: "mic", mix: "chat", muted: false });
+	assert.deepEqual(muteCommand(mic, {}), { type: "setMute", channel: "mic", mix: "personal", muted: true });
 });
 
 test("mute key follows the send in its mix", () => {

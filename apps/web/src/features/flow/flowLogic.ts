@@ -162,7 +162,7 @@ export function joinNames(names: readonly string[]): string {
 }
 
 export function activeSends(channel: Channel, mixes: readonly Mix[]): Mix[] {
-  return mixes.filter((m) => !channel.sends[m.id].muted && channel.sends[m.id].volume > 0);
+  return channel.muted ? [] : mixes.filter((m) => !channel.sends[m.id].muted && channel.sends[m.id].volume > 0);
 }
 
 // More clips than this collapse into one card, so a big library does not fill the column.
@@ -308,14 +308,16 @@ export function buildAudioFlow(state: State): FlowModel {
     const on = activeSends(c, visible);
     for (const m of visible) {
       const send = c.sends[m.id];
-      const off = send.muted || send.volume <= 0;
-      edges.push(edgeOf(`ch:${c.id}`, `mix:${m.id}`, off ? "dashed" : "solid", send.muted ? "muted" : send.volume <= 0 ? "at 0%" : pct(send.volume), flowing(c), !off));
+      const off = c.muted || send.muted || send.volume <= 0;
+      edges.push(edgeOf(`ch:${c.id}`, `mix:${m.id}`, off ? "dashed" : "solid", c.muted ? "channel muted" : send.muted ? "muted" : send.volume <= 0 ? "at 0%" : pct(send.volume), flowing(c), !off));
     }
     return node({
       id: `ch:${c.id}`,
       kind: "channel",
       title: c.name,
-      meta: `${on.length}/${visible.length} sends on`,
+      meta: c.muted ? "Muted in all mixes" : `${on.length}/${visible.length} sends on`,
+      badges: c.muted ? [{ text: "Muted", tone: "bad" }] : [],
+      muted: c.muted,
       sends: visible.map((m) => ({ ref: mixRef(m), on: on.includes(m), muted: c.sends[m.id].muted })),
       tile: { appearance: c.appearance, fallback: CHANNEL_ICON[c.kind] },
       icon: "channels",

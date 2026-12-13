@@ -176,7 +176,8 @@
 
 		function fill() {
 			choices($("channel"), options.channels, settings.channel, "Select a channel");
-			choices($("mix"), options.mixes, settings.mix || "personal", "Select a mix");
+			const mixes = kind === "mute" ? [{ id: "all", name: "All mixes" }, ...options.mixes] : options.mixes;
+			choices($("mix"), mixes, settings.mix || "personal", "Select a mix");
 			choices($("scene"), options.scenes, settings.scene, "Select a scene");
 			soundChoices($("sound"), options.sounds, settings.sound);
 			talkFill();

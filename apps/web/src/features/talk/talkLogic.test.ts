@@ -253,6 +253,28 @@ test("another channel shows On air while a talk reaches it, then its capture sta
   assert.ok(["Live", "Idle"].includes(statusBadge(s, other)?.label ?? ""));
 });
 
+test("a channel mute shows Muted, above a talk but below unheard speech", () => {
+  const s = initialState();
+  const mic = channelOf(s, "mic");
+  const music = channelOf(s, "app-2");
+  mic.muted = true;
+  music.muted = true;
+  s.talk = talk({ active: active("allPushToTalk") });
+  mic.sends.chat.pushToTalk = true;
+  music.sends.chat.pushToTalk = true;
+  assert.equal(statusBadge(s, mic)?.label, "Muted");
+  assert.equal(statusBadge(s, music)?.label, "Muted");
+  assert.equal(statusBadge(s, channelOf(s, "soundboard")), null);
+  s.talk = talk({ mutedSpeech: true });
+  assert.equal(statusBadge(s, mic)?.label, "You're muted");
+  mic.muted = false;
+  music.muted = false;
+  s.talk = talk({});
+  assert.equal(statusBadge(s, music)?.label, "Live");
+  channelOf(s, "soundboard").muted = true;
+  assert.equal(statusBadge(s, channelOf(s, "soundboard"))?.label, "Muted");
+});
+
 test("the soundboard has a badge only while a talk reaches it", () => {
   const s = initialState();
   const board = s.channels.find((c) => c.kind === "soundboard")!;
@@ -264,7 +286,7 @@ test("the soundboard has a badge only while a talk reaches it", () => {
 });
 
 test("every badge slot lists the labels of every state", () => {
-  assert.deepEqual(STATUS_BADGE_LABELS, ["You're muted", "On air", "Live", "Idle", "Off"]);
+  assert.deepEqual(STATUS_BADGE_LABELS, ["You're muted", "On air", "Muted", "Live", "Idle", "Off"]);
 });
 
 test("the Privacy scene picker checks the scene in use and None, and sends the choice", () => {
@@ -275,4 +297,17 @@ test("the Privacy scene picker checks the scene in use and None, and sends the c
   assert.deepEqual(view(null), ["BRB:false", "Away:false", "-", "None (stay on the scene):true"]);
   for (const item of privacySceneItems({ enabled: false, sceneId: null }, scenes, (c) => sent.push(c))) if (item.kind !== "separator" && item.kind !== "heading") item.onSelect();
   assert.deepEqual(sent, [{ type: "setPrivacyScene", sceneId: "a" }, { type: "setPrivacyScene", sceneId: "b" }, { type: "setPrivacyScene", sceneId: null }]);
+});
+
+test("the mock mutes a channel in every mix and keeps each send's own mute", () => {
+  const s = initialState();
+  const music = channelOf(s, "app-2");
+  const before = JSON.stringify(music.sends);
+  assert.equal(applyCommand(s, { type: "setChannelMute", channel: music.id, muted: true }).ok, true);
+  assert.equal(music.muted, true);
+  assert.equal(JSON.stringify(music.sends), before);
+  assert.equal(applyCommand(s, { type: "setChannelMute", channel: "nope", muted: true }).ok, false);
+  applyCommand(s, { type: "setChannelMute", channel: music.id, muted: false });
+  assert.equal(music.muted, false);
+  assert.equal(JSON.stringify(music.sends), before);
 });

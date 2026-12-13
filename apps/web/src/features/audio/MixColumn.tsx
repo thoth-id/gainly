@@ -10,6 +10,7 @@ import { Glyph } from "../../shared/ui/IconMark.tsx";
 import { IconButton } from "../../shared/ui/IconButton.tsx";
 import { LevelCell } from "./LevelCell.tsx";
 import { Menu, type MenuItem } from "../../shared/ui/Menu.tsx";
+import { Toggle } from "../../shared/ui/Toggle.tsx";
 import { Badge } from "../../shared/ui/Badge.tsx";
 import { TalkButton } from "../talk/TalkButton.tsx";
 import { columnOnAir, columnSpec, columnTitle } from "../talk/talkSpec.ts";
@@ -21,7 +22,12 @@ export function MixHeader({ mix, canHide, dial }: { mix: Mix; canHide: boolean; 
   const [editing, setEditing] = useState(false);
   const { label, hint, icon } = MIX_META[mix.id];
   const destination = destinationText(mix);
+  const setMuted = (muted: boolean): void => {
+    void send({ type: "setMixMute", mix: mix.id, muted });
+    announce(`${label} mix ${muted ? "muted" : "unmuted"}`);
+  };
   const menu: MenuItem[] = [
+    { label: "Mute this mix", checked: mix.muted, onSelect: () => setMuted(!mix.muted) },
     { label: "Change icon", icon: "edit", onSelect: () => setEditing(true) },
     {
       label: "Hide this mix",
@@ -53,6 +59,14 @@ export function MixHeader({ mix, canHide, dial }: { mix: Mix; canHide: boolean; 
             {destination}
           </span>
         </div>
+        <Toggle
+          icon={mix.muted ? "volume_off" : "volume_up"}
+          pressed={mix.muted}
+          disabled={!online}
+          aria-label={`Mute ${label} mix`}
+          title={`${mix.muted ? "Unmute" : "Mute"} everything going to ${label}. Keeps each send's own mute`}
+          onChange={() => setMuted(!mix.muted)}
+        />
         {talkSpec && <TalkButton spec={talkSpec} label={`Talk in ${label}`} title={columnTitle(label, columnOnAir(state, mix.id))} onAir={columnOnAir(state, mix.id)} className="mx-ptt" />}
         <Menu label={`Options for ${label} mix`} items={menu} disabled={!online} />
       </div>
@@ -111,7 +125,7 @@ export function MixMaster({ mix, controls }: { mix: Mix; controls: ControlStyle 
       meterTitle="Output level"
       toggle={{
         icon: "volume_off",
-        label: `Mute ${label} mix`,
+        label: `Mute ${label} mix from the master row`,
         pressed: mix.muted,
         onChange: (muted) => void send({ type: "setMixMute", mix: mix.id, muted }),
       }}

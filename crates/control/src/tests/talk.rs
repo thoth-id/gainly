@@ -170,3 +170,36 @@ fn a_stored_state_change_of_talk_runtime_fields_is_not_saved() {
     state.talk.muted_speech = true;
     assert_eq!(StateStore::snapshot(&state).unwrap(), saved, "the privacy scene is not stored either");
 }
+
+#[test]
+fn a_channel_mute_silences_the_gains_through_a_talk_and_closes_the_source() {
+    use audio::params::Mix;
+
+    let mut rig = devices_rig();
+    rig.run(Command::SetChannelMute { channel: "system".into(), muted: true });
+    for mix in Mix::ALL {
+        assert_eq!(system_gain(&rig, mix), (0.0, 0.0));
+    }
+    assert!(mic_gain(&rig, Mix::Stream).0 > 0.0, "other channels are not affected");
+    rig.run(Command::Talk { open: vec![MixId::Stream], close: vec![], latched: false, target: Some(TalkTarget::Channel("system".into())) });
+    assert_eq!(system_gain(&rig, Mix::Stream), (0.0, 0.0), "a talk does not open a muted channel");
+    rig.run(Command::StopTalk);
+    rig.state.talk.clear_held();
+    rig.run(Command::SetChannelMute { channel: "system".into(), muted: false });
+    assert!(system_gain(&rig, Mix::Stream).0 > 0.0, "off restores the sends");
+    assert_eq!(system_gain(&rig, Mix::Chat), (0.0, 0.0), "the system chat send is still muted");
+}
+
+#[test]
+fn a_muted_mic_channel_does_not_keep_the_mic_open_and_counts_as_silent_in_chat() {
+    let mut rig = quiet_mic_rig(Duration::ZERO);
+    set_in_use(&rig, &chat_uid(&rig), true);
+    rig.run(Command::SetChannelMute { channel: "mic".into(), muted: false });
+    assert!(mic_open(&rig));
+    rig.run(Command::SetChannelMute { channel: "mic".into(), muted: true });
+    assert!(rig.state.mic.reasons.is_empty());
+    assert!(!mic_open(&rig));
+    assert!(rig.state.mic_silent_in(MixId::Chat));
+    rig.run(Command::SetChannelMute { channel: "mic".into(), muted: false });
+    assert!(mic_open(&rig));
+}

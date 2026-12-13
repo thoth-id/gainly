@@ -146,12 +146,15 @@ export interface StatusBadge {
   title: string;
 }
 
+const CHANNEL_MUTED_LABEL = "Muted";
+
 /** Every label a badge slot can show. All rows share one width, the widest label's, so their meters end at the same place. */
-export const STATUS_BADGE_LABELS: readonly string[] = [talkBadge("mutedSpeech"), talkBadge("onAir"), ...Object.values(CAPTURE_LABEL)];
+export const STATUS_BADGE_LABELS: readonly string[] = [talkBadge("mutedSpeech"), talkBadge("onAir"), CHANNEL_MUTED_LABEL, ...Object.values(CAPTURE_LABEL)];
 
 /**
- * The one badge of a channel row: the Mic shows unheard speech, then a talk, then Off, then Live or Idle; the other
- * channels show a talk, then their capture state. The soundboard has no capture state.
+ * The one badge of a channel row: the Mic shows unheard speech, then Muted, then a talk, then Off, then Live or Idle;
+ * the other channels show Muted, then a talk, then their capture state. The soundboard has no capture state. A channel
+ * mute wins over a talk's open, so a muted channel is never "on air".
  */
 export function statusBadge(state: State, channel: Channel): StatusBadge | null {
   const isMic = channel.kind === "mic";
@@ -159,6 +162,7 @@ export function statusBadge(state: State, channel: Channel): StatusBadge | null 
   const capture = isMic ? captureState(state.mic.enabled, state.mic.active) : captureState(true, channel.capture.active);
   const reason = isMic ? micStatusTitle(state.mic) : channelCaptureTitle(channel.kind, channel.capture);
   if (status === "mutedSpeech") return { label: talkBadge(status), tone: "danger", dot: true, title: talkBadgeTitle(status) };
+  if (channel.muted) return { label: CHANNEL_MUTED_LABEL, tone: "neutral", dot: false, title: "Muted in every mix. Each mix keeps its own mute underneath" };
   if (status === "onAir") return { label: talkBadge(status), tone: "success", dot: true, title: `${talkBadgeTitle(status)}. ${reason}` };
   if (channel.kind === "soundboard") return null;
   return { label: CAPTURE_LABEL[capture], tone: capture === "live" ? "success" : "neutral", dot: capture === "live", title: reason };

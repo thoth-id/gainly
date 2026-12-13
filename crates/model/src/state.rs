@@ -131,6 +131,10 @@ pub struct Channel {
     pub name: String,
     pub kind: ChannelKind,
     pub sends: Sends,
+    /// Silences the channel in every mix without touching the send mutes (ADR-0044).
+    /// Missing in files saved before channel mutes existed.
+    #[serde(default)]
+    pub muted: bool,
     /// Missing in files saved before icons existed.
     #[serde(default)]
     pub appearance: Appearance,
@@ -448,6 +452,7 @@ impl State {
             name: "Mic".to_string(),
             kind: ChannelKind::Mic,
             sends: Sends::default(),
+            muted: false,
             appearance: Appearance::default(),
             capture: CaptureStatus::default(),
             effects: default_mic_chain(),
@@ -457,6 +462,7 @@ impl State {
             name: "System".to_string(),
             kind: ChannelKind::System,
             sends: Sends::default(),
+            muted: false,
             appearance: Appearance::default(),
             capture: CaptureStatus::default(),
             effects: Vec::new(),
@@ -546,10 +552,11 @@ impl State {
     }
 
     /// Whether the channel's send into the mix is silent, given Privacy, the talk, push-to-talk
-    /// and the stored mute. The order is the one of ADR-0043: Privacy (Mic only) wins, then a
+    /// and the stored mute. The order is the one of ADR-0043: the channel mute (ADR-0044) and
+    /// Privacy (Mic only) win, then a
     /// close, then an open, then push-to-talk, then the stored mute.
     pub fn send_silent(&self, channel: &Channel, mix: MixId) -> bool {
-        if self.privacy.enabled && channel.kind == ChannelKind::Mic {
+        if channel.muted || self.privacy.enabled && channel.kind == ChannelKind::Mic {
             return true;
         }
         if self.talk_reaches(channel) && self.talk.closes(mix) {
@@ -578,6 +585,7 @@ impl State {
             name: "Alerts".to_string(),
             kind: ChannelKind::Alerts,
             sends: Sends::default(),
+            muted: false,
             appearance: Appearance::default(),
             capture: CaptureStatus::default(),
             effects: Vec::new(),
@@ -593,6 +601,7 @@ impl State {
             name: "Soundboard".to_string(),
             kind: ChannelKind::Soundboard,
             sends: Sends::default(),
+            muted: false,
             appearance: Appearance::default(),
             capture: CaptureStatus::default(),
             effects: Vec::new(),

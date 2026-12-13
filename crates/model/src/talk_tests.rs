@@ -386,3 +386,53 @@ fn all_push_to_talk_opens_only_push_to_talk_sends_and_closes_every_reached_send(
     run(&mut state, json!({"type": "talk", "open": ["stream"], "close": []})).unwrap();
     assert_eq!(silent(&state, "mic")[2], false, "so does a talk for the Mic");
 }
+
+#[test]
+fn a_channel_mute_silences_every_send_and_wins_over_a_talk_open() {
+    let mut state = State::new();
+    let silent = |state: &State, id: &str| MixId::ALL.map(|mix| state.send_silent(state.channel(id).unwrap(), mix));
+    run(&mut state, json!({"type": "setMute", "channel": "mic", "mix": "chat", "muted": true})).unwrap();
+    let sends = state.channel("mic").unwrap().sends;
+    run(&mut state, json!({"type": "setChannelMute", "channel": "mic", "muted": true})).unwrap();
+    assert_eq!(silent(&state, "mic"), [true; 3]);
+    assert_eq!(state.channel("mic").unwrap().sends, sends, "the send mutes are untouched");
+
+    run(&mut state, talk(&["chat", "stream"], &[])).unwrap();
+    assert_eq!(silent(&state, "mic"), [true; 3], "a muted channel stays silent during a talk");
+    run(&mut state, json!({"type": "talk", "open": ["chat"], "close": [], "target": "allPushToTalk"})).unwrap();
+    assert_eq!(silent(&state, "mic"), [true; 3]);
+    assert!(state.mic_silent_in(MixId::Chat), "the muted-speech check counts it as silent");
+
+    run(&mut state, json!({"type": "setPrivacy", "enabled": true})).unwrap();
+    run(&mut state, json!({"type": "setPrivacy", "enabled": false})).unwrap();
+    run(&mut state, json!({"type": "setChannelMute", "channel": "mic", "muted": false})).unwrap();
+    assert_eq!(state.channel("mic").unwrap().sends, sends);
+    assert_eq!(silent(&state, "mic"), [false, true, false], "off restores exactly the send mutes: chat stays muted");
+}
+
+#[test]
+fn a_channel_mute_checks_the_channel_and_applies_to_any_channel() {
+    let mut state = State::new();
+    assert_eq!(run(&mut state, json!({"type": "setChannelMute", "channel": "nope", "muted": true})), Err(CommandError::UnknownChannel("nope".into())));
+    run(&mut state, json!({"type": "setChannelMute", "channel": "system", "muted": true})).unwrap();
+    assert!(MixId::ALL.iter().all(|mix| state.send_silent(state.channel("system").unwrap(), *mix)));
+    assert!(!state.send_silent(state.channel("alerts").unwrap(), MixId::Personal), "other channels are not affected");
+}
+
+#[test]
+fn a_channel_mute_is_stored_without_a_version_bump() {
+    let dir = temp_dir("channel-mute");
+    let store = StateStore::new(&dir);
+    let mut state = State::new();
+    run(&mut state, json!({"type": "setChannelMute", "channel": "mic", "muted": true})).unwrap();
+    store.save(&StateStore::snapshot(&state).unwrap()).unwrap();
+    assert!(store.load().state.channel("mic").unwrap().muted);
+
+    let mut json: Value = serde_json::from_str(&StateStore::snapshot(&State::new()).unwrap()).unwrap();
+    for channel in json["channels"].as_array_mut().unwrap() {
+        channel.as_object_mut().unwrap().remove("muted");
+    }
+    fs::write(dir.join("state.json"), json.to_string()).unwrap();
+    assert!(store.load().state.channels.iter().all(|c| !c.muted), "a file without the field loads unmuted");
+    let _ = fs::remove_dir_all(&dir);
+}

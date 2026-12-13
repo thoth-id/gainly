@@ -78,6 +78,10 @@ export function ChannelRow({ channel, index, count, controls, layout, apps, item
     },
     onMute: (mix: MixId, muted: boolean) => void send({ type: "setMute", channel: channel.id, mix, muted }),
   };
+  const muteChannel = (muted: boolean): void => {
+    void send({ type: "setChannelMute", channel: channel.id, muted });
+    announce(`${channel.name} ${muted ? "muted" : "unmuted"} in all mixes`);
+  };
   const sendMenu = sendMenuItems(channel, state.mixes, {
     ...sendActions,
     label: (mix) => MIX_META[mix].label,
@@ -89,6 +93,8 @@ export function ChannelRow({ channel, index, count, controls, layout, apps, item
       void send(addCommand(channel.id, kind));
       announce(`${EFFECT_INFO[kind].label} added to ${channel.name}`);
     }),
+    { kind: "separator" as const },
+    { label: "Mute in all mixes", checked: channel.muted, onSelect: () => muteChannel(!channel.muted) },
     ...(sendMenu.length > 0 ? [{ kind: "separator" as const }, ...sendMenu] : []),
     { kind: "separator" },
     ...reorderMenuItems(index > 0 ? index - 1 : null, index < count - 1 ? index + 1 : null, (to) => void send({ type: "moveChannel", channel: channel.id, index: to })),
@@ -134,6 +140,14 @@ export function ChannelRow({ channel, index, count, controls, layout, apps, item
                 onChange={() => void send({ type: "setMicEnabled", enabled: !mic.enabled })}
               />
             )}
+            <Toggle
+              icon={channel.muted ? "volume_off" : "volume_up"}
+              pressed={channel.muted}
+              disabled={!online}
+              aria-label={`Mute ${channel.name} in all mixes`}
+              title={channel.muted ? "Unmute in all mixes. Each mix keeps its own mute" : "Mute in all mixes. Each mix keeps its own mute"}
+              onChange={() => muteChannel(!channel.muted)}
+            />
             {talkSpec && <TalkButton spec={talkSpec} label={`Talk on ${channel.name}`} title={rowTitle(channel, rowOnAir(state, channel))} onAir={rowOnAir(state, channel)} className="mx-ptt" />}
             <Menu className="mx-options" label={`Options for ${channel.name}`} items={menu} disabled={!online} />
           </div>
@@ -165,8 +179,8 @@ export function ChannelRow({ channel, index, count, controls, layout, apps, item
               mixGlyph={mix.appearance.icon ?? MIX_META[mix.id].icon}
               label={`${channel.name} to ${label}`}
               value={sendState.volume}
-              muted={sendState.muted}
-              dim={sendState.muted || micOff}
+              muted={sendState.muted || channel.muted || mix.muted}
+              dim={sendState.muted || channel.muted || mix.muted || micOff}
               meter={{ kind: "send", id: channel.id, mix: mix.id }}
               meterTitle="Level after the fader"
               toggle={{

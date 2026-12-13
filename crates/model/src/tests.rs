@@ -76,7 +76,7 @@ fn default_state_json_matches_protocol_shape() {
     assert_eq!(value["listen"], "personal");
     assert_eq!(value["hardwareVolume"], "headphones");
     assert!(value["hardwareTarget"].is_null());
-    assert_eq!(keys(&value["channels"][0]), ["appearance", "capture", "effects", "id", "kind", "name", "sends"]);
+    assert_eq!(keys(&value["channels"][0]), ["appearance", "capture", "effects", "id", "kind", "muted", "name", "sends"]);
     assert_eq!(value["channels"][0]["capture"], json!({"active": false, "reasons": []}));
     assert_eq!(value["channels"][0]["kind"], "mic");
     assert_eq!(keys(&value["channels"][0]["sends"]), ["chat", "personal", "stream"]);
@@ -170,6 +170,7 @@ fn every_command_parses_from_protocol_json() {
         json!({"type": "talk", "open": [], "close": ["chat", "stream"], "latched": true}),
         json!({"type": "stopTalk"}),
         json!({"type": "setPushToTalk", "mix": "chat", "enabled": true}),
+        json!({"type": "setChannelMute", "channel": "mic", "muted": true}),
         json!({"type": "setPushToTalk", "mix": "chat", "enabled": true, "channel": "system"}),
         json!({"type": "talk", "open": ["chat"], "close": [], "target": {"channel": "system"}}),
         json!({"type": "talk", "open": ["chat"], "close": [], "target": "allPushToTalk"}),

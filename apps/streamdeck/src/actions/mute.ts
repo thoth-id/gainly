@@ -2,12 +2,12 @@ import { action, SingletonAction, type DidReceiveSettingsEvent, type KeyDownEven
 import { brand } from "../generated/brand.ts";
 import { blink } from "../blink.ts";
 import { core } from "../core.ts";
-import { findChannel, muteKeyView, type ChannelSettings } from "../view.ts";
+import { findChannel, muteCommand, muteKeyView, type MuteSettings } from "../view.ts";
 import { renderKey } from "./keys.ts";
 
 @action({ UUID: `${brand.pluginUuid}.mute` })
-export class MuteAction extends SingletonAction<ChannelSettings> {
-	private settings = new Map<string, ChannelSettings>();
+export class MuteAction extends SingletonAction<MuteSettings> {
+	private settings = new Map<string, MuteSettings>();
 	private drawn = new Map<string, string>();
 
 	constructor() {
@@ -16,29 +16,28 @@ export class MuteAction extends SingletonAction<ChannelSettings> {
 		blink.subscribe(() => void this.renderAll());
 	}
 
-	override async onWillAppear(ev: WillAppearEvent<ChannelSettings>): Promise<void> {
+	override async onWillAppear(ev: WillAppearEvent<MuteSettings>): Promise<void> {
 		this.settings.set(ev.action.id, ev.payload.settings);
 		this.drawn.delete(ev.action.id);
 		await this.renderAll();
 	}
 
-	override onWillDisappear(ev: WillDisappearEvent<ChannelSettings>): void {
+	override onWillDisappear(ev: WillDisappearEvent<MuteSettings>): void {
 		this.settings.delete(ev.action.id);
 		this.drawn.delete(ev.action.id);
 	}
 
-	override async onDidReceiveSettings(ev: DidReceiveSettingsEvent<ChannelSettings>): Promise<void> {
+	override async onDidReceiveSettings(ev: DidReceiveSettingsEvent<MuteSettings>): Promise<void> {
 		this.settings.set(ev.action.id, ev.payload.settings);
 		await this.renderAll();
 	}
 
-	override onKeyDown(ev: KeyDownEvent<ChannelSettings>): void {
+	override onKeyDown(ev: KeyDownEvent<MuteSettings>): void {
 		const state = core.state;
 		const settings = this.settings.get(ev.action.id) ?? ev.payload.settings;
 		const channel = state ? findChannel(state, settings.channel) : undefined;
 		if (!channel) return;
-		const mix = settings.mix ?? "personal";
-		const sent = core.send({ type: "setMute", channel: channel.id, mix, muted: !channel.sends[mix].muted }, (error) => {
+		const sent = core.send(muteCommand(channel, settings), (error) => {
 			if (error) void ev.action.showAlert();
 		});
 		if (!sent) void ev.action.showAlert();

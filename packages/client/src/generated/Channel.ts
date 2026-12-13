@@ -7,6 +7,11 @@ import type { Sends } from "./Sends";
 
 export type Channel = { id: string, name: string, kind: ChannelKind, sends: Sends, 
 /**
+ * Silences the channel in every mix without touching the send mutes (ADR-0044).
+ * Missing in files saved before channel mutes existed.
+ */
+muted: boolean, 
+/**
  * Missing in files saved before icons existed.
  */
 appearance: Appearance, 
