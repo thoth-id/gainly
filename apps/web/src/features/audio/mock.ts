@@ -1,4 +1,5 @@
 import { MIX_IDS, SILENCE_DB, type Appearance, type CaptureReason, type MixId, type State } from "@app/client";
+import { sampleChain } from "../effects/sample.ts";
 import { clamp01, volumeToDb } from "../../shared/levels.ts";
 import { fail, ok, validVolume } from "../../mock/outcome.ts";
 import type { MockFeature } from "../../mock/types.ts";
@@ -33,13 +34,13 @@ export const audioMock: MockFeature = {
     return {
       engine: { running: true, driverInstalled: true, sampleRate: 48000, xruns: 0, message: null },
       channels: [
-        { id: "mic", name: "Mic", kind: "mic", sends: { personal: send(), chat: send(), stream: send() }, appearance: { ...NO_APPEARANCE }, capture: { active: false, reasons: [] } },
-        { id: "system", name: "System", kind: "system", sends: { personal: send(), chat: send(true), stream: send() }, appearance: { ...NO_APPEARANCE }, capture: { active: false, reasons: [] } },
-        { id: "alerts", name: "Alerts", kind: "alerts", sends: { personal: send(), chat: send(true), stream: send(true) }, appearance: { ...NO_APPEARANCE }, capture: { active: false, reasons: [] } },
-        { id: "soundboard", name: "Soundboard", kind: "soundboard", sends: { personal: send(), chat: send(), stream: send() }, appearance: { ...NO_APPEARANCE }, capture: { active: false, reasons: [] } },
-        { id: "app-1", name: "Browser", kind: "app", sends: { personal: send(), chat: send(true), stream: send() }, appearance: { icon: "globe", color: "blue" }, capture: { active: false, reasons: [] } },
-        { id: "app-2", name: "Music", kind: "app", sends: { personal: send(), chat: send(true), stream: { volume: 0, muted: false } }, appearance: { icon: "music", color: "purple" }, capture: { active: false, reasons: [] } },
-        { id: "app-3", name: "Voice", kind: "app", sends: { personal: send(), chat: send(), stream: send(true) }, appearance: { icon: "phone", color: "green" }, capture: { active: false, reasons: [] } },
+        { id: "mic", name: "Mic", kind: "mic", sends: { personal: send(), chat: send(), stream: send() }, appearance: { ...NO_APPEARANCE }, capture: { active: false, reasons: [] }, effects: sampleChain("mic") },
+        { id: "system", name: "System", kind: "system", sends: { personal: send(), chat: send(true), stream: send() }, appearance: { ...NO_APPEARANCE }, capture: { active: false, reasons: [] }, effects: sampleChain("system") },
+        { id: "alerts", name: "Alerts", kind: "alerts", sends: { personal: send(), chat: send(true), stream: send(true) }, appearance: { ...NO_APPEARANCE }, capture: { active: false, reasons: [] }, effects: sampleChain("alerts") },
+        { id: "soundboard", name: "Soundboard", kind: "soundboard", sends: { personal: send(), chat: send(), stream: send() }, appearance: { ...NO_APPEARANCE }, capture: { active: false, reasons: [] }, effects: sampleChain("soundboard") },
+        { id: "app-1", name: "Browser", kind: "app", sends: { personal: send(), chat: send(true), stream: send() }, appearance: { icon: "globe", color: "blue" }, capture: { active: false, reasons: [] }, effects: sampleChain("app-1") },
+        { id: "app-2", name: "Music", kind: "app", sends: { personal: send(), chat: send(true), stream: { volume: 0, muted: false } }, appearance: { icon: "music", color: "purple" }, capture: { active: false, reasons: [] }, effects: sampleChain("app-2") },
+        { id: "app-3", name: "Voice", kind: "app", sends: { personal: send(), chat: send(), stream: send(true) }, appearance: { icon: "phone", color: "green" }, capture: { active: false, reasons: [] }, effects: sampleChain("app-3") },
       ],
       mixes: [
         { id: "personal", name: "Personal", volume: 1, muted: false, destination: "Headphones", appearance: { ...NO_APPEARANCE }, hidden: false },
@@ -105,6 +106,7 @@ export const audioMock: MockFeature = {
         sends: { personal: { ...sends }, chat: { ...sends, muted: true }, stream: { ...sends } },
         appearance: { ...NO_APPEARANCE },
         capture: { active: false, reasons: [] },
+        effects: [],
       });
       return ok;
     }

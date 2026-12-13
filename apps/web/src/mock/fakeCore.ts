@@ -33,7 +33,7 @@ export function createFakeCore(features: readonly MockFeature[]): FakeCore {
     tick: (state, now) => features.reduce((changed, f) => (f.tick?.(state, now) ?? false) || changed, false),
     meters(state, t, now) {
       const silent: [number, number] = [SILENCE_DB, SILENCE_DB];
-      const meters: Meters = { channels: {}, mixes: { personal: silent, chat: silent, stream: silent }, sends: {}, sounds: {} };
+      const meters: Meters = { channels: {}, mixes: { personal: silent, chat: silent, stream: silent }, sends: {}, sounds: {}, effects: {} };
       return Object.assign(meters, ...features.map((f) => f.meters?.(state, t, now)));
     },
   };

@@ -7,7 +7,7 @@ const sceneBeforePrivacy = new WeakMap<State, string>();
 
 export const talkMock: MockFeature = {
   initial: () => ({
-    mic: { enabled: true, active: true, reasons: ["personal"], gainDb: 6, gainEnabled: true },
+    mic: { enabled: true, active: true, reasons: ["personal"] },
     talk: { pushToTalk: [], active: null, mutedSpeech: false },
     privacy: { enabled: false, sceneId: "scene-brb" },
     mediaPause: { paused: [], skipped: [] },

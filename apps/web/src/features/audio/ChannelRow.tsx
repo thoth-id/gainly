@@ -1,4 +1,5 @@
 import { useState, type ReactNode } from "react";
+import { useAnnounce } from "../../shared/announce.tsx";
 import { captureState, channelCaptureTitle, micStatusTitle } from "../../shared/captureLogic.ts";
 import type { ControlStyle } from "./controlStyle.ts";
 import type { MatrixLayout } from "./layout.ts";
@@ -19,7 +20,9 @@ import { LevelCell } from "./LevelCell.tsx";
 import { Menu, type MenuItem } from "../../shared/ui/Menu.tsx";
 import { Meter } from "../../shared/ui/Meter.tsx";
 import { ReorderGrip } from "../../shared/ui/ReorderGrip.tsx";
-import { MicChain } from "../noise/MicChain.tsx";
+import { addMenuItems, ChainNotice, EffectRows } from "../effects/EffectRows.tsx";
+import { useChainDrop } from "../effects/EffectDrag.tsx";
+import { addCommand, EFFECT_INFO } from "../effects/effectsLogic.ts";
 import { PushToTalk, TalkStatus } from "../talk/TalkControls.tsx";
 import { Tile } from "../../shared/ui/Tile.tsx";
 import { Toggle } from "../../shared/ui/Toggle.tsx";
@@ -61,11 +64,18 @@ function AppsButton({ channel, apps, subtitle, onOpen }: { channel: Channel; app
 
 export function ChannelRow({ channel, index, count, controls, layout, apps, itemAttrs, gripProps, onOpenApps, editing, onEdit }: ChannelRowProps): ReactNode {
   const { online, send, state, meters } = useCore();
+  const announce = useAnnounce();
+  const chainDrop = useChainDrop(channel.id);
   const [dialog, setDialog] = useState<"remove" | null>(null);
 
   const fixed = channel.kind === "system" || channel.kind === "alerts" || channel.kind === "soundboard";
   const menu: MenuItem[] = [
     ...(fixed ? [] : [{ label: "Edit", icon: "edit" as const, onSelect: () => onEdit(true) }]),
+    ...addMenuItems(state.channels, channel.id, (kind) => {
+      void send(addCommand(channel.id, kind));
+      announce(`${EFFECT_INFO[kind].label} added to ${channel.name}`);
+    }),
+    { kind: "separator" },
     ...reorderMenuItems(index > 0 ? index - 1 : null, index < count - 1 ? index + 1 : null, (to) => void send({ type: "moveChannel", channel: channel.id, index: to })),
   ];
   if (channel.kind === "app") {
@@ -90,7 +100,7 @@ export function ChannelRow({ channel, index, count, controls, layout, apps, item
 
   return (
     <>
-      <li role="row" className="mx-row" data-strip data-channel-id={channel.id} data-kind={channel.kind} data-off={micOff ? "true" : undefined} tabIndex={-1} {...itemAttrs} {...context.props}>
+      <li role="row" className="mx-row" data-strip data-channel-id={channel.id} data-kind={channel.kind} data-off={micOff ? "true" : undefined} data-fx-drop={chainDrop.slot === 0 && channel.effects.length === 0 ? "after" : undefined} data-fx-bad={chainDrop.reason !== null || undefined} tabIndex={-1} {...itemAttrs} {...context.props}>
         <div role="rowheader" className="mx-cell mx-channel">
           <div className="mx-line">
             <ReorderGrip name={channel.name} props={gripProps} />
@@ -115,16 +125,17 @@ export function ChannelRow({ channel, index, count, controls, layout, apps, item
                 onChange={() => void send({ type: "setMicEnabled", enabled: !mic.enabled })}
               />
             )}
-            <Menu label={`Options for ${channel.name}`} items={menu} disabled={!online} />
+            <Menu className="mx-options" label={`Options for ${channel.name}`} items={menu} disabled={!online} />
           </div>
           {context.element}
           <div className="mx-line">
             <Meter bus={meters} source={{ kind: "channel", id: channel.id }} className="mx-meter" title="Input level" />
             {badge}
           </div>
+          <ChainNotice channelId={channel.id} />
           {mic && <TalkStatus state={state} />}
         </div>
-        {mic && layout === "stacked" && <MicChain controls={controls} inline />}
+        {layout === "stacked" && <EffectRows channel={channel} controls={controls} inline />}
         {state.mixes.map((mix) => {
           if (mix.hidden) {
             return (
@@ -183,7 +194,7 @@ export function ChannelRow({ channel, index, count, controls, layout, apps, item
           />
         )}
       </li>
-      {mic && layout === "grid" && <MicChain controls={controls} inline={false} />}
+      {layout === "grid" && <EffectRows channel={channel} controls={controls} inline={false} />}
     </>
   );
 }

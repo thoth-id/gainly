@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import type { Effect } from "@app/client";
 import { activeSends, audioTarget, buildAudioFlow, buildVideoFlow, CLOSED_ID, curvePath, joinNames, describeNode, edgePaths, factsOf, inPort, linkedTo, navigate, nodeMap, outPort, pathOf, relativeBox, viewOf, type FlowEdge } from "./flowLogic.ts";
 import { initialState } from "../../mock/testCore.ts";
 
@@ -261,7 +262,7 @@ test("only active solid edges are animated", () => {
   music.capture = { active: true, reasons: ["personal"] };
   const model = buildAudioFlow(state);
   const animated = model.edges.filter((e) => e.animated).map((e) => e.id);
-  assert.deepEqual(animated, ["app:com.spotify.client>ch:app-2", "ch:app-2>mix:personal", "mix:personal>out:personal"]);
+  assert.deepEqual(animated, ["app:com.spotify.client>proc:app-2", "ch:app-2>mix:personal", "proc:app-2>ch:app-2", "mix:personal>out:personal"]);
   assert.ok(model.edges.every((e) => !e.animated || e.line === "solid"));
 });
 
@@ -293,8 +294,15 @@ test("Open in Audio goes to the strip of a card or the channel it is routed thro
   assert.equal(audioTarget(nodeMap(buildVideoFlow(initialState())).values().next().value!), null);
 });
 
-test("the mic goes through one processing card, hidden while both steps are off", () => {
+const micEffect = (state: ReturnType<typeof initialState>, kind: "noiseSuppression" | "gain"): Effect => {
+  const effect = state.channels.find((c) => c.kind === "mic")?.effects.find((e) => e.kind === kind);
+  assert.ok(effect);
+  return effect;
+};
+
+test("the mic goes through one processing card, hidden while its effects are off", () => {
   const state = initialState();
+  for (const c of state.channels) if (c.kind !== "mic") c.effects = [];
   const ids = (model: ReturnType<typeof buildAudioFlow>): string[] => model.columns.map((c) => c.id);
   const both = buildAudioFlow(state);
   assert.deepEqual(ids(both), ["inputs", "processing", "channels", "mixes", "outputs"]);
@@ -306,38 +314,87 @@ test("the mic goes through one processing card, hidden while both steps are off"
   assert.equal(slots.length, channelIds.length);
   assert.deepEqual(slots.map((n) => n?.id ?? null), channelIds.map((id) => (id === "ch:mic" ? "proc:mic" : null)));
   assert.ok(slots.some((n) => n !== null));
-  assert.deepEqual(nodeMap(both).get("proc:mic")?.stages.map((s) => s.key), ["noise", "gain"]);
+  const kinds = (): string[] => nodeMap(buildAudioFlow(state)).get("proc:mic")?.stages.map((s) => s.kind) ?? [];
+  assert.deepEqual(kinds(), ["noiseSuppression", "gain"]);
 
-  state.noiseSuppression.enabled = false;
-  assert.deepEqual(nodeMap(buildAudioFlow(state)).get("proc:mic")?.stages.map((s) => s.key), ["gain"]);
+  micEffect(state, "noiseSuppression").enabled = false;
+  assert.deepEqual(kinds(), ["gain"]);
 
-  state.noiseSuppression.enabled = true;
-  state.mic.gainEnabled = false;
-  assert.deepEqual(nodeMap(buildAudioFlow(state)).get("proc:mic")?.stages.map((s) => s.key), ["noise"]);
+  micEffect(state, "noiseSuppression").enabled = true;
+  micEffect(state, "gain").enabled = false;
+  assert.deepEqual(kinds(), ["noiseSuppression"]);
 
-  state.noiseSuppression.enabled = false;
+  micEffect(state, "noiseSuppression").enabled = false;
   const none = buildAudioFlow(state);
   assert.deepEqual(ids(none), ["inputs", "channels", "mixes", "outputs"]);
   assert.ok(none.edges.some((e) => e.id === "in:mic>ch:mic"));
   assert.ok(none.columns.every((c) => !c.slots));
-  state.mic.gainEnabled = true;
-  state.mic.gainDb = 0;
+  micEffect(state, "gain").enabled = true;
+  micEffect(state, "gain").params = { db: 0 };
   assert.ok(!buildAudioFlow(state).columns.some((c) => c.id === "processing"));
 });
 
-test("the processing card lists its steps in order with their status and reads the final mic level", () => {
+test("an app channel with a chain gets its own card between its app and the channel, at its slot", () => {
+  const model = buildAudioFlow(initialState());
+  const voice = nodeMap(model).get("proc:app-3");
+  assert.equal(voice?.title, "Voice processing");
+  assert.deepEqual(voice?.stages.map((s) => s.kind), ["noiseSuppression"]);
+  assert.deepEqual(voice?.level, { kind: "effect", id: "voice-noise-suppression" });
+  assert.deepEqual(audioTarget(voice!), { channelId: "app-3" });
+  assert.deepEqual(model.edges.filter((e) => e.to === "proc:app-3" || e.from === "proc:app-3").map((e) => e.id).sort(), ["app:com.hnc.Discord>proc:app-3", "app:us.zoom.xos>proc:app-3", "proc:app-3>ch:app-3"]);
+  assert.ok(!model.edges.some((e) => e.to === "ch:app-3" && e.from !== "proc:app-3"));
+  const channelIds = model.columns.find((c) => c.id === "channels")?.nodes.map((n) => n.id) ?? [];
+  const slots = model.columns.find((c) => c.id === "processing")?.slots ?? [];
+  assert.deepEqual(slots.map((n) => n?.id ?? null), channelIds.map((id) => (id === "ch:mic" ? "proc:mic" : id === "ch:app-2" ? "proc:app-2" : id === "ch:app-3" ? "proc:app-3" : null)));
+  const hl = pathOf("proc:app-3", model.edges);
+  assert.ok(hl.nodes.has("app:com.hnc.Discord") && hl.nodes.has("ch:app-3"));
+});
+
+test("a channel whose effects do nothing gets no card, and the column goes when no channel has one", () => {
   const state = initialState();
-  state.noiseSuppression.state = "loading";
-  state.mic.gainDb = 6;
+  const browser = state.channels.find((c) => c.id === "app-1");
+  assert.ok(browser);
+  browser.effects = [
+    { id: "off-noise", kind: "noiseSuppression", enabled: false, params: { strength: 0.5 } },
+    { id: "zero-gain", kind: "gain", enabled: true, params: { db: 0 } },
+  ];
+  const model = buildAudioFlow(state);
+  assert.ok(!nodeMap(model).has("proc:app-1"));
+  assert.ok(model.edges.some((e) => e.id === "app:com.apple.Safari>ch:app-1"));
+  for (const c of state.channels) c.effects = c.id === "app-1" ? c.effects : [];
+  assert.ok(!buildAudioFlow(state).columns.some((c) => c.id === "processing"));
+});
+
+test("two channels with chains each get a card, in channel order", () => {
+  const state = initialState();
+  const model = buildAudioFlow(state);
+  assert.deepEqual(model.columns.find((c) => c.id === "processing")?.nodes.map((n) => n.id), ["proc:mic", "proc:app-2", "proc:app-3"]);
+  assert.deepEqual(nodeMap(model).get("proc:app-2")?.stages.map((s) => [s.title, s.detail]), [["Gain", "+4.0 dB"]]);
+  assert.deepEqual(nodeMap(model).get("proc:app-2")?.level, { kind: "effect", id: "music-gain" });
+  assert.deepEqual(model.edges.filter((e) => e.to === "proc:mic").map((e) => e.id), ["in:mic>proc:mic"]);
+});
+
+test("the processing card follows the chain order", () => {
+  const state = initialState();
+  const mic = state.channels.find((c) => c.kind === "mic");
+  assert.ok(mic);
+  mic.effects.reverse();
+  assert.deepEqual(nodeMap(buildAudioFlow(state)).get("proc:mic")?.stages.map((s) => s.kind), ["gain", "noiseSuppression"]);
+});
+
+test("the processing card lists its steps in order with their status and reads the last effect level", () => {
+  const state = initialState();
+  const noise = micEffect(state, "noiseSuppression");
+  noise.status = { state: "loading", latencyMs: 0, misses: 0 };
   const card = nodeMap(buildAudioFlow(state)).get("proc:mic")!;
-  assert.deepEqual(card.level, { kind: "processed", id: "mic" });
+  assert.deepEqual(card.level, { kind: "effect", id: "mic-gain" });
   assert.deepEqual(card.stages.map((s) => [s.title, s.detail, s.badges]), [
-    ["Noise suppression", "25%", [{ text: "Loading", tone: "plain" }]],
+    ["Noise suppression", "70%", [{ text: "Loading", tone: "plain" }]],
     ["Gain", "+6.0 dB", [{ text: "+6.0 dB", tone: "ok" }]],
   ]);
-  state.noiseSuppression.state = "active";
-  assert.deepEqual(nodeMap(buildAudioFlow(state)).get("proc:mic")?.stages[0]?.badges, [{ text: "+41 ms", tone: "ok" }]);
-  state.noiseSuppression.state = "failed";
+  noise.status = { state: "active", latencyMs: 50, misses: 0 };
+  assert.deepEqual(nodeMap(buildAudioFlow(state)).get("proc:mic")?.stages[0]?.badges, [{ text: "+50 ms", tone: "ok" }]);
+  noise.status = { state: "failed", latencyMs: 0, misses: 0 };
   assert.deepEqual(nodeMap(buildAudioFlow(state)).get("proc:mic")?.stages[0]?.badges, [{ text: "Failed", tone: "bad" }]);
 });
 
@@ -347,7 +404,7 @@ test("the processing card opens the Mic strip in Audio and sits on the path from
   assert.deepEqual(audioTarget(nodes.get("proc:mic")!), { channelId: "mic" });
   const hl = pathOf("proc:mic", model.edges);
   assert.ok(hl.nodes.has("in:mic") && hl.nodes.has("ch:mic"));
-  assert.equal(describeNode(nodes.get("proc:mic")!, nodes, model.edges), "Mic processing chain, Noise suppression 25%, +41 ms, then Gain +6.0 dB: from Elgato Wave:3; to Mic");
+  assert.equal(describeNode(nodes.get("proc:mic")!, nodes, model.edges), "Mic processing chain, Noise suppression 70%, +50 ms, then Gain +6.0 dB: from Elgato Wave:3; to Mic");
 });
 
 test("an edge is active when it carries sound: a send that is on, a running app, even one that follows System", () => {

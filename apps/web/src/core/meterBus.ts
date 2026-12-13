@@ -4,32 +4,29 @@ type MeterKey =
   | { kind: "channel"; id: string }
   | { kind: "mix"; id: string }
   | { kind: "send"; id: string; mix: MixId }
-  | { kind: "denoised"; id: string }
-  | { kind: "processed"; id: string }
+  | { kind: "effect"; id: string }
   | { kind: "sound"; id: string }
-  | { kind: "limiter" };
+  | { kind: "limiter"; id: string };
 export type LevelKey = Exclude<MeterKey, { kind: "sound" | "limiter" }>;
 type MeterListener = (left: number, right: number, dtMs: number) => void;
 
-// dBFS pair for a key; a channel or send the core has not reported reads as silence. The denoised key is the mic
-// right after noise suppression, the processed key the mic after suppression, gain and limiter, whatever their id.
+// dBFS pair for a key; a channel or send the core has not reported reads as silence. The effect key is the output
+// peak of one effect of a channel chain (ADR-0042), by effect id.
 export function pickMeter(m: Meters, key: LevelKey): [number, number] {
   const pair =
     key.kind === "channel"
       ? m.channels[key.id]
       : key.kind === "send"
         ? m.sends?.[key.id]?.[key.mix]
-        : key.kind === "denoised"
-          ? m.micDenoised
-          : key.kind === "processed"
-            ? m.micProcessed
-            : m.mixes[key.id as MixId];
+        : key.kind === "effect"
+          ? m.effects[key.id]?.peak
+          : m.mixes[key.id as MixId];
   return pair ?? [SILENCE_DB, SILENCE_DB];
 }
 
-// How far the mic limiter pulled the level down, in dB; zero when the core sends none.
-export function pickLimiterReduction(m: Meters): number {
-  return m.micLimiterReductionDb ?? 0;
+// How far the limiter of a gain effect pulled the level down, in dB; zero when the core sends none.
+export function pickLimiterReduction(m: Meters, effectId: string): number {
+  return m.effects[effectId]?.limiterReductionDb ?? 0;
 }
 
 // How far into its clip a sound is, 0..1; a sound that is not playing reads as 0.
@@ -66,7 +63,7 @@ export class MeterBus {
     const m = this.latest;
     if (!m) return [0, 0];
     if (key.kind === "sound") return [pickSoundProgress(m, key.id), 0];
-    if (key.kind === "limiter") return [pickLimiterReduction(m), 0];
+    if (key.kind === "limiter") return [pickLimiterReduction(m, key.id), 0];
     const [left, right] = pickMeter(m, key);
     return [dbToLevel(left), dbToLevel(right)];
   }

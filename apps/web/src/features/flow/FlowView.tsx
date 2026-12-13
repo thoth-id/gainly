@@ -37,7 +37,7 @@ import { AppIcon } from "../../shared/ui/AppIcon.tsx";
 import { useNavigate } from "../../app/navigation.tsx";
 import { CaptureBadge } from "../../shared/ui/CaptureBadge.tsx";
 import { Meter } from "../../shared/ui/Meter.tsx";
-import { LimiterLamp } from "../noise/LimiterLamp.tsx";
+import { LimiterLamp } from "../effects/LimiterLamp.tsx";
 import { Badge, type Tone } from "../../shared/ui/Badge.tsx";
 import { Button } from "../../shared/ui/Button.tsx";
 import { cx } from "../../shared/ui/cx.ts";
@@ -192,7 +192,7 @@ function Card({ node, cx: ctx }: { node: FlowNode; cx: CardContext }): ReactNode
                   <span className="flow-stage-name">
                     {s.title} <span className="caption">{s.detail}</span>
                   </span>
-                  {s.key === "gain" && <LimiterLamp bus={meters} />}
+                  {s.kind === "gain" && <LimiterLamp bus={meters} effectId={s.key} />}
                 </span>
               ))}
             </span>
@@ -369,7 +369,7 @@ function Legend({ view }: { view: FlowView }): ReactNode {
 
 function LimiterOnGain({ stage }: { stage: FlowStage }): ReactNode {
   const { meters } = useCore();
-  return stage.key === "gain" ? <LimiterLamp bus={meters} /> : null;
+  return stage.kind === "gain" ? <LimiterLamp bus={meters} effectId={stage.key} /> : null;
 }
 
 function ChannelSends({ node, channelId }: { node: FlowNode; channelId: string }): ReactNode {

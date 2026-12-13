@@ -14,6 +14,8 @@ import { useAudioUi } from "./AudioUi.tsx";
 import { ChannelRow } from "./ChannelRow.tsx";
 import { DeviceSelects } from "./DeviceSelects.tsx";
 import { ListenTo } from "./ListenTo.tsx";
+import { EffectDragProvider } from "../effects/EffectDrag.tsx";
+import { EffectsPalette } from "../effects/EffectsPalette.tsx";
 import { HiddenMixHeader, MixHeader, MixMaster } from "./MixColumn.tsx";
 import { VolumeKeys } from "./VolumeKeys.tsx";
 import { Alert } from "../../shared/ui/Alert.tsx";
@@ -100,6 +102,12 @@ export function Console(): ReactNode {
     const index = cells.findIndex((c) => c.contains(active));
     cells[Math.min(cells.length - 1, Math.max(0, index + delta))]?.querySelector<HTMLElement>(SLIDER)?.focus();
   };
+  useShortcut("addEffect", () => {
+    const id = document.activeElement?.closest<HTMLElement>("[data-channel-id]")?.dataset["channelId"];
+    const add = id === undefined ? null : document.querySelector<HTMLButtonElement>(`[data-strip][data-channel-id="${CSS.escape(id)}"] button.mx-options`);
+    if (!add) return false;
+    add.click();
+  });
   useShortcut("prevMix", () => stepMix(-1));
   useShortcut("nextMix", () => stepMix(1));
 
@@ -110,9 +118,10 @@ export function Console(): ReactNode {
   const style: MatrixStyle = { "--cols": matrixColumns(state.mixes.map((m) => m.hidden)) };
 
   return (
-    <>
+    <EffectDragProvider>
       {problem && <Alert tone="warning">{problem}</Alert>}
       <div className="matrix-page" ref={ref} data-layout={layout} data-controls={controlStyle}>
+        <EffectsPalette />
         <div role="table" aria-label="Sends" className="matrix" style={style}>
           <div role="rowgroup">
             <div role="row" className="mx-row mx-surface mx-headrow">
@@ -165,6 +174,6 @@ export function Console(): ReactNode {
         </section>
       </div>
       {appsOpen && <AppsDialog apps={apps} channels={state.channels} focusChannel={appsOpen.channelId} onRoute={route} onClose={closeApps} />}
-    </>
+    </EffectDragProvider>
   );
 }

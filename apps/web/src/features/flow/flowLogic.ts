@@ -1,12 +1,11 @@
-import { volumePercent, type Appearance, type Channel, type Mix, type MixId, type SourceKindId, type State, type GlyphId } from "@app/client";
+import { volumePercent, type Appearance, type Channel, type EffectKind, type Mix, type MixId, type SourceKindId, type State, type GlyphId } from "@app/client";
 import type { AudioTarget } from "../audio/target.ts";
 import type { LevelKey } from "../../core/meterBus.ts";
 import type { Tone } from "../../shared/ui/Badge.tsx";
 import { MIX_META, CHANNEL_ICON, destinationText } from "../../shared/mixMeta.ts";
 import { appHome, buildApps } from "../audio/routing.ts";
 import { plural } from "../../shared/format.ts";
-import { effectiveGainDb, micGainText } from "../noise/micGainLogic.ts";
-import { noiseStatus } from "../noise/noiseLogic.ts";
+import { noiseStatus, paramText } from "../effects/effectsLogic.ts";
 
 export type FlowLine = "solid" | "dashed" | "dotted";
 export type BadgeTone = "ok" | "bad" | "live" | "plain";
@@ -61,7 +60,9 @@ export interface FlowSend {
 
 /** One step listed inside a card, in signal order. */
 export interface FlowStage {
-  key: "noise" | "gain";
+  /** The effect id. */
+  key: string;
+  kind: EffectKind;
   icon: FlowIcon;
   title: string;
   detail: string;
@@ -210,24 +211,28 @@ const pct = (v: number): string => `${volumePercent(v)}%`;
 
 const NOISE_TONE: Record<Tone, BadgeTone> = { success: "ok", danger: "bad", info: "plain", warning: "plain", neutral: "plain" };
 
-// The steps the mic goes through before its channel, in signal order: noise suppression, then gain (ADR-0040,
-// ADR-0041). A step that is off is left out, and so is the whole card when both are.
-function micStages(state: State): FlowStage[] {
-  const stages: FlowStage[] = [];
-  const noise = state.noiseSuppression;
-  if (noise.enabled) {
-    const status = noiseStatus(noise);
-    stages.push({
-      key: "noise",
-      icon: "noise",
-      title: "Noise suppression",
-      detail: pct(noise.strength),
-      badges: status ? [{ text: status.label, tone: NOISE_TONE[status.tone] }] : [],
-    });
-  }
-  const gain = effectiveGainDb(state.mic);
-  if (gain > 0) stages.push({ key: "gain", icon: "gain", title: "Gain", detail: micGainText(gain), badges: [{ text: micGainText(gain), tone: "ok" }] });
-  return stages;
+// The steps a channel goes through before its sends, in the order of its chain (ADR-0042). An effect that is off
+// is left out, and so is a gain of 0 dB, and the whole card when none is left.
+function channelStages(channel: Channel): FlowStage[] {
+  return channel.effects.flatMap((effect): FlowStage[] => {
+    if (!effect.enabled) return [];
+    if (effect.kind === "gain") {
+      if (!("db" in effect.params) || effect.params.db <= 0) return [];
+      const text = paramText(effect.params);
+      return [{ key: effect.id, kind: "gain", icon: "gain", title: "Gain", detail: text, badges: [{ text, tone: "ok" }] }];
+    }
+    const status = noiseStatus(effect);
+    return [
+      {
+        key: effect.id,
+        kind: "noiseSuppression",
+        icon: "noise",
+        title: "Noise suppression",
+        detail: paramText(effect.params),
+        badges: status ? [{ text: status.label, tone: NOISE_TONE[status.tone] }] : [],
+      },
+    ];
+  });
 }
 
 const stageText = (s: FlowStage): string => `${s.title} ${[s.detail, ...s.badges.map((b) => b.text)].filter((t, i, all) => all.indexOf(t) === i).join(", ")}`;
@@ -261,23 +266,7 @@ export function buildAudioFlow(state: State): FlowModel {
     inputs.push(node({ id: "in:alerts", kind: "input", title: "Alert sounds", meta: "macOS sounds", icon: "alerts", level: levelOf(alertsChannel) }));
     edges.push(edgeOf("in:alerts", `ch:${alertsChannel.id}`, "solid", null, flowing(alertsChannel)));
   }
-  const stages = micStages(state);
-  const chain =
-    micChannel && stages.length > 0
-      ? node({
-          id: "proc:mic",
-          kind: "chain",
-          title: "Mic processing",
-          stages,
-          state: stages.map(stageText).join(", then "),
-          icon: "processing",
-          level: { kind: "processed", id: micChannel.id },
-        })
-      : null;
-  if (micChannel) {
-    const path = ["in:mic", ...(chain ? [chain.id] : []), `ch:${micChannel.id}`];
-    path.slice(1).forEach((to, i) => edges.push(edgeOf(path[i] ?? "", to, "solid", null, flowing(micChannel))));
-  }
+  if (micChannel) edges.push(edgeOf("in:mic", `ch:${micChannel.id}`, "solid", null, flowing(micChannel)));
   if (systemChannel) edges.push(edgeOf("in:system", `ch:${systemChannel.id}`, "solid", null, flowing(systemChannel)));
 
   const soundboard = channels.find((c) => c.kind === "soundboard");
@@ -335,6 +324,33 @@ export function buildAudioFlow(state: State): FlowModel {
     });
   });
 
+  // A channel with processing gets a card between its sources and itself: what fed the channel feeds the card.
+  const chains = new Map<string, FlowNode>();
+  for (const c of channels) {
+    const stages = channelStages(c);
+    if (stages.length === 0) continue;
+    chains.set(
+      c.id,
+      node({
+        id: `proc:${c.id}`,
+        kind: "chain",
+        title: `${c.name} processing`,
+        stages,
+        state: stages.map(stageText).join(", then "),
+        icon: "processing",
+        level: { kind: "effect", id: stages[stages.length - 1]?.key ?? c.id },
+        action: { type: "channel", channelId: c.id },
+      }),
+    );
+  }
+  for (const [channelId, chain] of chains) {
+    const into = `ch:${channelId}`;
+    edges.forEach((e, i) => {
+      if (e.to === into) edges[i] = { ...e, to: chain.id, id: `${e.from}>${chain.id}` };
+    });
+    edges.push(edgeOf(chain.id, into, "solid", null, flowing(channels.find((c) => c.id === channelId))));
+  }
+
   const fedMixes = new Set(edges.filter((e) => e.animated && e.to.startsWith("mix:")).map((e) => e.to));
   const mixNodes = visible.map((m) => {
     const sends = edges.filter((e) => e.to === `mix:${m.id}` && e.line === "solid").length;
@@ -377,15 +393,15 @@ export function buildAudioFlow(state: State): FlowModel {
   return {
     columns: [
       { id: "inputs", title: "Sources", noun: "source", icon: "inputs", nodes: inputs },
-      ...(chain
+      ...(chains.size > 0
         ? [
             {
               id: "processing",
               title: "Processing",
               noun: "step",
               icon: "processing" as const,
-              nodes: [chain],
-              slots: channelNodes.map((n) => (micChannel && n.id === `ch:${micChannel.id}` ? chain : null)),
+              nodes: [...chains.values()],
+              slots: channelNodes.map((n) => chains.get(n.id.slice("ch:".length)) ?? null),
             },
           ]
         : []),
@@ -685,7 +701,7 @@ export function factsOf(n: FlowNode, nodes: ReadonlyMap<string, FlowNode>, edges
 export function audioTarget(n: FlowNode): AudioTarget | null {
   if (n.action?.type === "channel") return { channelId: n.action.channelId };
   if (n.action?.type === "mix") return { mixId: n.action.mixId };
-  if (n.level?.kind === "channel" || n.level?.kind === "processed") return { channelId: n.level.id };
+  if (n.level?.kind === "channel") return { channelId: n.level.id };
   if (n.level?.kind === "mix") return { mixId: n.level.id as MixId };
   return null;
 }

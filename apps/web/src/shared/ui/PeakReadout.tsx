@@ -8,7 +8,7 @@ type SendKey = Extract<LevelKey, { kind: "send" }>;
 // Channel-like sources share one key per id; a send also needs its mix.
 export function meterKey(kind: LevelKey["kind"], id: string, mix: SendKey["mix"] | undefined): LevelKey {
   if (mix !== undefined) return { kind: "send", id, mix };
-  return kind === "mix" || kind === "denoised" || kind === "processed" ? { kind, id } : { kind: "channel", id };
+  return kind === "mix" || kind === "effect" ? { kind, id } : { kind: "channel", id };
 }
 
 // The held peak of the louder side, 0..1, on every meter frame. Returns the unsubscribe.

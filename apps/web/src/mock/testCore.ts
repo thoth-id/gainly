@@ -13,4 +13,4 @@ const mocks = await Promise.all(
   }),
 );
 
-export const { initialState, applyCommand } = createFakeCore(mocks);
+export const { initialState, applyCommand, tick } = createFakeCore(mocks);

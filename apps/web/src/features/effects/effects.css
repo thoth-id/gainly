@@ -1,0 +1,288 @@
+/* Effects: the palette above the send matrix and each channel's chain of chips. */
+.fx-palette {
+  border: 1px solid var(--line);
+  background: var(--surface);
+}
+
+.fx-palette-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 16px;
+  padding: 10px 16px;
+  border-bottom: 1px solid var(--line);
+}
+
+.fx-palette-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 22rem), 1fr));
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.fx-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 4px;
+  min-width: 0;
+  padding: 8px 12px 8px 4px;
+  border-right: 1px solid var(--line);
+}
+
+.fx-item:last-child {
+  border-right: 0;
+}
+
+.fx-grab {
+  display: flex;
+  flex: 1 1 0;
+  align-items: flex-start;
+  gap: 8px;
+  min-width: 0;
+  padding: 6px 8px 6px 4px;
+  color: var(--ink-muted);
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+}
+
+.fx-grab:hover {
+  background: var(--surface-hover);
+}
+
+.fx-item-icon {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 2rem;
+  height: 2rem;
+  border: 1px solid var(--line-strong);
+  background: var(--bg);
+  color: var(--ink);
+}
+
+.fx-item-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.fx-item-name {
+  color: var(--ink);
+  font: 600 var(--text-md)/1.4 var(--font-sans);
+}
+
+.fx-item-desc {
+  color: var(--ink);
+  font: 400 var(--text-sm)/1.4 var(--font-sans);
+}
+
+.fx-item-note {
+  color: var(--ink-muted);
+  font: 400 var(--text-xs)/1.4 var(--font-sans);
+}
+
+/* A channel chain: one row per effect under the channel row, joined to it by a line down the channel column. */
+.mx-subrow {
+  --chain-x: 2.25rem;
+}
+
+.mx-stage {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding-top: 6px;
+  padding-bottom: 6px;
+  padding-left: calc(var(--chain-x) + 20px);
+}
+
+.mx-stage::before,
+.mx-stage::after {
+  position: absolute;
+  left: var(--chain-x);
+  content: "";
+  background: var(--line);
+}
+
+.mx-stage::before {
+  top: 0;
+  bottom: 0;
+  width: 1px;
+}
+
+.mx-stage::after {
+  top: 50%;
+  width: 12px;
+  height: 1px;
+}
+
+.mx-subrow[data-last="true"] .mx-stage::before {
+  bottom: 50%;
+}
+
+.mx-stage-name {
+  min-width: 0;
+  white-space: nowrap;
+  color: var(--ink);
+  font: 500 var(--text-md)/1.4 var(--font-sans);
+}
+
+.mx-subrow[data-on="false"] .mx-stage-name {
+  color: var(--ink-muted);
+}
+
+/* Same width in every row, empty or not, so the meters before it line up. */
+.mx-stage-status {
+  display: flex;
+  flex: none;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+  width: 7rem;
+}
+
+.mx-stage-body {
+  grid-column: 2 / -1;
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding-top: 6px;
+  padding-bottom: 6px;
+}
+
+.mx-stage-body .knob {
+  --knob-size: 2rem;
+}
+
+.mx-stage-fader {
+  flex: 0 1 12rem;
+  min-width: 6rem;
+}
+
+.mx-stage-value {
+  flex: none;
+  min-width: 9ch;
+  font-size: var(--text-md);
+}
+
+.mx-stage-meter {
+  flex: 1 1 0;
+  min-width: 0;
+}
+
+.mx-stage-meter .mx-meter {
+  width: 100%;
+}
+
+.mx-stage-body .mx-control {
+  max-width: 42rem;
+}
+
+/* Stacked, the stages sit inside the Mic card: the body lines up under the stage name and the chain line runs on past it. */
+.matrix-page[data-layout="stacked"] .mx-stage-body {
+  position: relative;
+  padding-top: 0;
+  padding-left: calc(var(--chain-x) + 20px);
+}
+
+.matrix-page[data-layout="stacked"] .mx-subrow[data-last="false"] .mx-stage-body::before {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: var(--chain-x);
+  width: 1px;
+  content: "";
+  background: var(--line);
+}
+
+.matrix-page[data-layout="stacked"] .mx-stage-body .matrix-page[data-layout="stacked"] .mx-stage-body .mx-control {
+  flex: 1 1 auto;
+  max-width: none;
+}
+
+.matrix-page[data-layout="stacked"] .mx-stage {
+  border-bottom: 0;
+}
+
+.fx-grip {
+  flex: none;
+  margin-left: -12px;
+}
+
+.mx-stage-name {
+  flex: 1 1 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.mx-subrow {
+  position: relative;
+}
+
+.fx-reason {
+  margin: 0;
+  color: var(--danger);
+  font: 500 var(--text-xs)/1.35 var(--font-sans);
+}
+
+/* The drop line while an effect is dragged: before an effect row, or after the last row or the channel row. */
+[data-fx-drop]::after {
+  position: absolute;
+  right: 0;
+  left: 0;
+  z-index: 1;
+  height: 3px;
+  background: var(--primary);
+  content: "";
+  pointer-events: none;
+}
+
+[data-fx-drop][data-fx-bad]::after {
+  background: var(--danger);
+}
+
+[data-fx-drop="before"]::after {
+  top: -2px;
+}
+
+[data-fx-drop="after"]::after {
+  bottom: -2px;
+}
+
+/* Follows the pointer while an effect is dragged. */
+.fx-ghost {
+  position: fixed;
+  z-index: 100;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 10px;
+  border: 1px solid var(--primary);
+  background: var(--bg);
+  box-shadow: var(--shadow-pop);
+  color: var(--ink);
+  font: 500 var(--text-sm)/1 var(--font-sans);
+  pointer-events: none;
+  transform: translate(12px, 12px);
+}
+
+.fx-ghost[data-ok="false"] {
+  border-color: var(--danger);
+  cursor: not-allowed;
+}
+
+.matrix-page[data-layout="stacked"] .mx-stage-status {
+  width: 4.5rem;
+}
+
+.matrix-page[data-layout="stacked"] .mx-stage-meter {
+  min-width: 3rem;
+}
+
+/* An effect row is one control for every mix, so its name and body read as one line. */
+.matrix-page:not([data-layout="stacked"]) .mx-subrow > .mx-stage {
+  border-right: 0;
+}
