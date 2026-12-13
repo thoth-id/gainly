@@ -32,8 +32,9 @@ test("the limits are 4 effects per chain and 3 noise suppression effects in all"
   const state = initialState();
   assert.deepEqual(run(state, { type: "addEffect", channel: "app-1", kind: "noiseSuppression" }), { ok: true });
   assert.deepEqual(run(state, { type: "addEffect", channel: "system", kind: "noiseSuppression" }), { ok: false, error: "too many noise suppression effects (limit 3)" });
-  for (let i = 0; i < 3; i++) assert.deepEqual(run(state, { type: "addEffect", channel: "app-1", kind: "gain" }), { ok: true });
-  assert.deepEqual(run(state, { type: "addEffect", channel: "app-1", kind: "gain" }), { ok: false, error: "too many effects on the channel (limit 4)" });
+  const app = state.channels.find((c) => c.id === "app-1")!;
+  app.effects = [1, 2, 3, 4].map((n) => ({ id: `g${n}`, kind: "gain", enabled: true, params: { db: 0 } }));
+  assert.deepEqual(run(state, { type: "addEffect", channel: "app-1", kind: "noiseSuppression" }), { ok: false, error: "too many effects on the channel (limit 4)" });
   assert.deepEqual(run(state, { type: "addEffect", channel: "nope", kind: "gain" }), { ok: false, error: "unknown channel: nope" });
   assert.deepEqual(run(state, { type: "addEffect", channel: "system", kind: "gain", index: 1 }), { ok: false, error: "index is out of range" });
 });
@@ -67,8 +68,18 @@ test("moveEffect keeps the id inside a chain and across channels, and mirrors th
 
 test("a full target chain refuses a moved effect", () => {
   const state = initialState();
-  for (let i = 0; i < 4; i++) run(state, { type: "addEffect", channel: "app-1", kind: "gain" });
-  assert.deepEqual(run(state, { type: "moveEffect", effect: "mic-gain", channel: "app-1", index: 0 }), { ok: false, error: "too many effects on the channel (limit 4)" });
+  state.channels.find((c) => c.id === "app-1")!.effects = [1, 2, 3, 4].map((n) => ({ id: `g${n}`, kind: "gain", enabled: true, params: { db: 0 } }));
+  assert.deepEqual(run(state, { type: "moveEffect", effect: "mic-noise-suppression", channel: "app-1", index: 0 }), { ok: false, error: "too many effects on the channel (limit 4)" });
+});
+
+test("a channel holds one effect of each kind, for add and for move", () => {
+  const state = initialState();
+  assert.deepEqual(run(state, { type: "addEffect", channel: "mic", kind: "gain" }), { ok: false, error: "the channel already has an effect of this kind" });
+  assert.deepEqual(run(state, { type: "addEffect", channel: "app-2", kind: "gain" }), { ok: false, error: "the channel already has an effect of this kind" });
+  assert.deepEqual(run(state, { type: "moveEffect", effect: "mic-gain", channel: "app-2", index: 0 }), { ok: false, error: "the channel already has an effect of this kind" });
+  assert.deepEqual(chain(state, "mic").map((e) => e.id), ["mic-noise-suppression", "mic-gain"]);
+  assert.deepEqual(run(state, { type: "moveEffect", effect: "mic-gain", index: 0 }), { ok: true });
+  assert.deepEqual(run(state, { type: "addEffect", channel: "app-2", kind: "noiseSuppression" }), { ok: true });
 });
 
 test("setNoiseSuppression acts on the first noise suppression effect of the Mic and adds one at the start when missing", () => {
@@ -107,6 +118,6 @@ test("an alias does nothing without a Mic channel", () => {
 test("an alias that adds to a full Mic chain is refused", () => {
   const state = initialState();
   run(state, { type: "removeEffect", effect: "mic-noise-suppression" });
-  for (let i = 0; i < 3; i++) run(state, { type: "addEffect", channel: "mic", kind: "gain" });
+  state.channels.find((c) => c.id === "mic")!.effects = [1, 2, 3, 4].map((n) => ({ id: `g${n}`, kind: "gain", enabled: true, params: { db: 0 } }));
   assert.deepEqual(run(state, { type: "setNoiseSuppression", enabled: true }), { ok: false, error: "too many effects on the channel (limit 4)" });
 });

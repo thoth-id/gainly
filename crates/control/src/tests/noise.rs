@@ -92,10 +92,10 @@ fn a_removed_effect_gives_its_insert_back_and_a_new_one_can_use_it() {
     let id = mic_noise_id(&rig);
     rig.run(Command::RemoveEffect { effect: id.clone() });
     assert!(rig.runtime.noise_status(&id).is_none());
-    for _ in 0..3 {
-        rig.run(Command::AddEffect { channel: "mic".to_string(), kind: model::EffectKind::NoiseSuppression, index: None });
+    for channel in ["mic", "system", "alerts"] {
+        rig.run(Command::AddEffect { channel: channel.to_string(), kind: model::EffectKind::NoiseSuppression, index: None });
     }
-    let added: Vec<String> = rig.state.channel("mic").unwrap().effects.iter().filter(|e| e.kind == model::EffectKind::NoiseSuppression).map(|e| e.id.clone()).collect();
+    let added: Vec<String> = rig.state.channels.iter().flat_map(|c| &c.effects).filter(|e| e.kind == model::EffectKind::NoiseSuppression).map(|e| e.id.clone()).collect();
     assert_eq!(added.len(), 3);
     assert!(added.iter().all(|id| rig.runtime.noise_status(id).is_some()), "all three inserts are in use");
 }

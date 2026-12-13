@@ -36,6 +36,14 @@ fn add(state: &mut State, channel: &str, kind: &str) -> String {
     chain(state, channel).last().unwrap().id.clone()
 }
 
+/// Adds effects the commands would refuse, as a file saved before one effect per kind can hold.
+fn stuff(state: &mut State, channel: &str, kind: EffectKind, count: usize) {
+    let chain = &mut state.channels.iter_mut().find(|c| c.id == channel).expect("channel").effects;
+    for _ in 0..count {
+        chain.push(Effect::fresh(kind));
+    }
+}
+
 fn mic_noise(state: &State) -> &Effect {
     chain(state, "mic").iter().find(|e| e.kind == EffectKind::NoiseSuppression).expect("a noise suppression effect")
 }
@@ -97,26 +105,69 @@ fn add_effect_checks_the_channel_the_index_and_the_limits() {
         run(&mut state, json!({"type": "addEffect", "channel": voice, "kind": "gain", "index": 1})),
         Err(CommandError::OutOfRange("index"))
     );
-    for _ in 0..4 {
-        add(&mut state, &voice, "gain");
-    }
-    assert_eq!(run(&mut state, json!({"type": "addEffect", "channel": voice, "kind": "gain"})), Err(CommandError::TooManyEffects));
+    stuff(&mut state, &voice, EffectKind::Gain, 4);
+    assert_eq!(run(&mut state, json!({"type": "addEffect", "channel": voice, "kind": "noiseSuppression"})), Err(CommandError::TooManyEffects));
     assert_eq!(chain(&state, &voice).len(), 4);
 }
 
 #[test]
 fn at_most_three_noise_suppression_effects_exist_across_channels() {
     let mut state = State::new();
-    let (a, b) = (app_channel(&mut state, "A"), app_channel(&mut state, "B"));
+    let (a, b, c) = (app_channel(&mut state, "A"), app_channel(&mut state, "B"), app_channel(&mut state, "C"));
     add(&mut state, &a, "noiseSuppression");
     add(&mut state, &b, "noiseSuppression");
     assert_eq!(state.noise_suppression_count(), 3);
-    assert_eq!(run(&mut state, json!({"type": "addEffect", "channel": a, "kind": "noiseSuppression"})), Err(CommandError::TooManyNoiseSuppression));
-    add(&mut state, &a, "gain");
+    assert_eq!(run(&mut state, json!({"type": "addEffect", "channel": c, "kind": "noiseSuppression"})), Err(CommandError::TooManyNoiseSuppression));
     let removed = ids(&state, &b)[0].clone();
     run(&mut state, json!({"type": "removeEffect", "effect": removed})).unwrap();
-    add(&mut state, &a, "noiseSuppression");
+    add(&mut state, &c, "noiseSuppression");
     assert_eq!(state.noise_suppression_count(), 3);
+}
+
+#[test]
+fn a_channel_holds_one_effect_of_each_kind() {
+    let mut state = State::new();
+    let before = state.clone();
+    assert_eq!(run(&mut state, json!({"type": "addEffect", "channel": "mic", "kind": "gain"})), Err(CommandError::EffectKindTaken));
+    assert_eq!(run(&mut state, json!({"type": "addEffect", "channel": "mic", "kind": "noiseSuppression", "index": 0})), Err(CommandError::EffectKindTaken));
+    assert_eq!(state, before);
+    let voice = app_channel(&mut state, "Voice");
+    add(&mut state, &voice, "gain");
+    assert_eq!(run(&mut state, json!({"type": "addEffect", "channel": voice, "kind": "gain"})), Err(CommandError::EffectKindTaken));
+    add(&mut state, &voice, "noiseSuppression");
+}
+
+#[test]
+fn move_effect_into_a_channel_with_that_kind_changes_nothing() {
+    let mut state = State::new();
+    let voice = app_channel(&mut state, "Voice");
+    add(&mut state, &voice, "gain");
+    let before = state.clone();
+    assert_eq!(
+        run(&mut state, json!({"type": "moveEffect", "effect": "mic-gain", "channel": voice, "index": 0})),
+        Err(CommandError::EffectKindTaken)
+    );
+    assert_eq!(state, before);
+    run(&mut state, json!({"type": "moveEffect", "effect": "mic-noise-suppression", "channel": voice, "index": 0})).unwrap();
+    run(&mut state, json!({"type": "moveEffect", "effect": "mic-gain", "channel": "mic", "index": 0})).unwrap();
+}
+
+#[test]
+fn a_stored_chain_with_duplicates_loads_and_keeps_working() {
+    let dir = temp_dir("duplicates");
+    let store = StateStore::new(&dir);
+    let mut state = State::new();
+    stuff(&mut state, "mic", EffectKind::Gain, 1);
+    let ids_before = ids(&state, "mic");
+    store.save(&StateStore::snapshot(&state).unwrap()).unwrap();
+    let mut loaded = store.load().state;
+    assert_eq!(ids(&loaded, "mic"), ids_before);
+    assert_eq!(kinds(&loaded, "mic"), [EffectKind::NoiseSuppression, EffectKind::Gain, EffectKind::Gain]);
+    let duplicate = ids(&loaded, "mic")[2].clone();
+    run(&mut loaded, json!({"type": "moveEffect", "effect": duplicate, "index": 0})).unwrap();
+    let first = ids(&loaded, "mic")[0].clone();
+    run(&mut loaded, json!({"type": "removeEffect", "effect": first})).unwrap();
+    let _ = fs::remove_dir_all(&dir);
 }
 
 #[test]
@@ -167,9 +218,7 @@ fn move_effect_to_another_channel_keeps_the_id() {
 fn move_effect_to_a_full_chain_changes_nothing() {
     let mut state = State::new();
     let voice = app_channel(&mut state, "Voice");
-    for _ in 0..4 {
-        add(&mut state, &voice, "gain");
-    }
+    stuff(&mut state, &voice, EffectKind::NoiseSuppression, 4);
     let before = state.clone();
     assert_eq!(
         run(&mut state, json!({"type": "moveEffect", "effect": "mic-gain", "channel": voice, "index": 0})),
@@ -282,18 +331,16 @@ fn set_mic_gain_adds_the_effect_at_the_end_when_it_is_missing() {
 fn an_alias_that_cannot_add_reports_the_limit_and_changes_nothing() {
     let mut state = State::new();
     run(&mut state, json!({"type": "removeEffect", "effect": "mic-noise-suppression"})).unwrap();
-    for _ in 0..3 {
-        add(&mut state, "mic", "gain");
-    }
+    stuff(&mut state, "mic", EffectKind::Gain, 3);
     let before = state.clone();
     assert_eq!(run(&mut state, json!({"type": "setNoiseSuppression", "enabled": true})), Err(CommandError::TooManyEffects));
     assert_eq!(state, before);
 
     let mut state = State::new();
     run(&mut state, json!({"type": "removeEffect", "effect": "mic-noise-suppression"})).unwrap();
-    let voice = app_channel(&mut state, "Voice");
-    for _ in 0..3 {
-        add(&mut state, &voice, "noiseSuppression");
+    for name in ["A", "B", "C"] {
+        let channel = app_channel(&mut state, name);
+        add(&mut state, &channel, "noiseSuppression");
     }
     let before = state.clone();
     assert_eq!(run(&mut state, json!({"type": "setNoiseSuppression", "enabled": true})), Err(CommandError::TooManyNoiseSuppression));

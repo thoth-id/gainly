@@ -275,6 +275,8 @@ pub enum CommandError {
     UnknownEffect(String),
     #[error("too many effects on the channel (limit {MAX_EFFECTS_PER_CHANNEL})")]
     TooManyEffects,
+    #[error("the channel already has an effect of this kind")]
+    EffectKindTaken,
     #[error("too many noise suppression effects (limit {MAX_NOISE_SUPPRESSION})")]
     TooManyNoiseSuppression,
     #[error("params do not match the kind of the effect")]

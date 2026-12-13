@@ -1,6 +1,6 @@
 # 0042. Effect chains on any channel
 
-- Status: Accepted
+- Status: Accepted, amended on 2026-12-13: a channel holds at most one effect of each kind (see Decision)
 - Date: 2026-12-13
 
 ## Context
@@ -12,6 +12,7 @@ Noise suppression (ADR-0040) and the gain with its limiter (ADR-0041) are wired 
 - Each channel has an ordered effect chain, `channel.effects`, stored in `state.json` (state version 11). An effect is `{ id, kind, enabled, params }`. Kinds today:
   - `noiseSuppression`, params `{ strength }` from 0 to 1.
   - `gain`, params `{ db }` from 0 to 20, with the always-on -1 dBFS lookahead limiter of ADR-0041 built in. The limiter runs even while the gain is disabled, so a disabled gain block still catches peaks.
+- Amended 2026-12-13: a channel holds at most one effect of each kind (one `gain`, one `noiseSuppression`). `addEffect` of a kind the channel already has, and `moveEffect` to another channel that already has that kind, fail with "the channel already has an effect of this kind". Moving within a channel is fine. Saved files are not migrated and the state version stays 11: a chain that already holds duplicates loads unchanged and keeps working, and its duplicates stay until the user removes them. The limits below stay as they are; 4 per chain is now the number of kinds, with room for plugin kinds (ADR-0034).
 - A chain holds at most 4 effects. At most 3 noise suppression effects exist across all channels, since each one runs its own worker thread (about 0.4 ms per 10 ms hop) and adds about 50 ms of latency. Adding more is an error.
 - Noise suppression works in mono: a stereo channel is downmixed and the cleaned signal goes to both sides. It is meant for voice; clients warn before putting it on music.
 - Commands: `addEffect { channel, kind, index? }`, `removeEffect { effect }`, `moveEffect { effect, channel?, index }` and `setEffect { effect, enabled?, params? }`. Effect ids are created by the core and stay stable across moves.

@@ -307,7 +307,7 @@ type Command =
   | VideoCommand;                                                   // see Video below
 ```
 
-All commands are idempotent except `adjustVolume`, and `playSound` in modes `play` and `toggle`. Errors: unknown channel, mix or effect, value out of range, device not found, the app's own device, and the effect limits below.
+All commands are idempotent except `adjustVolume`, and `playSound` in modes `play` and `toggle`. Errors: unknown channel, mix or effect, value out of range, device not found, the app's own device, and the effect rules below.
 
 ## Talk and Privacy
 
@@ -362,6 +362,7 @@ interface Effect {
 }
 ```
 
+- A channel holds at most one effect of each kind. `addEffect` of a kind the channel already has, or `moveEffect` to another channel that has that kind, fails with the error "the channel already has an effect of this kind" and changes nothing; moving within a channel is fine. A stored file with duplicates still loads (no migration) and keeps them until they are removed. `setNoiseSuppression` and `setMicGain` act on the first effect of their kind.
 - A chain holds at most 4 effects and at most 3 `noiseSuppression` effects exist across all channels, because each one runs its own worker thread. Defaults of a new effect: enabled, `strength` 0.7, `db` 0. The chain is stored in `state.json` (state version 11) as part of each channel.
 - `addEffect { channel, kind, index? }` inserts at `index` (default the end; an index past the end is an error). `removeEffect { effect }` drops it. `moveEffect { effect, channel?, index }` moves it inside its chain, or to `channel`, and `index` is its place in the chain after the move; the id stays. `setEffect { effect, enabled?, params? }` changes the fields sent and keeps the others; `params` must match the kind and be in range. A failed command changes nothing. Moving to or adding in a full chain is `too many effects on the channel (limit 4)`; a fourth noise suppression is `too many noise suppression effects (limit 3)`; the other errors are `unknown channel`, `unknown effect`, `params do not match the kind of the effect` and `strength is out of range` or `db is out of range`.
 - `noiseSuppression` cleans in mono: a stereo channel is downmixed and the cleaned signal goes to both sides. It is meant for voice. `strength` goes from 0 (light) to 1 (strongest). Turning it on loads the model in the background: `status.state` is `loading` until the first cleaned audio plays, then `active`. It is also `loading` while the channel's input is closed, because the engine only runs while the input is open (ADR-0018). `failed` means the model could not load; `enabled` stays true, and turning it off and on again tries again. While `active` the channel reaches every mix `status.latencyMs` later (about 41 ms on top of the engine block). Off adds no delay. Status changes at most four times a second, `misses` at most every 2 s, and nothing is published while they stay the same.

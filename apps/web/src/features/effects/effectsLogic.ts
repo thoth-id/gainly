@@ -2,7 +2,7 @@ import { volumePercent, type Channel, type Command, type Effect, type EffectKind
 import type { Tone } from "../../shared/ui/Badge.tsx";
 import { indexAfterDrop } from "../../shared/reorderLogic.ts";
 
-/** Limits of ADR-0042; the messages are the core's, so a refused drop reads like a refused command. */
+/** Limits of ADR-0042 and its amendment (one effect of each kind per channel); the messages are the core's, so a refused drop reads like a refused command. */
 export const MAX_EFFECTS_PER_CHANNEL = 4;
 export const MAX_NOISE_SUPPRESSION = 3;
 export const MAX_GAIN_DB = 20;
@@ -10,6 +10,7 @@ export const MAX_GAIN_DB = 20;
 export const LIMITING_FROM_DB = 0.1;
 
 export const TOO_MANY_EFFECTS = `too many effects on the channel (limit ${MAX_EFFECTS_PER_CHANNEL})`;
+export const EFFECT_KIND_TAKEN = "the channel already has an effect of this kind";
 export const TOO_MANY_NOISE_SUPPRESSION = `too many noise suppression effects (limit ${MAX_NOISE_SUPPRESSION})`;
 
 export const EFFECT_KINDS: readonly EffectKind[] = ["noiseSuppression", "gain"];
@@ -80,6 +81,7 @@ export function findEffect(channels: readonly Channel[], id: string): { channel:
 export function addProblem(channels: readonly Channel[], channelId: string, kind: EffectKind): string | null {
   const channel = channels.find((c) => c.id === channelId);
   if (!channel) return `unknown channel: ${channelId}`;
+  if (channel.effects.some((e) => e.kind === kind)) return EFFECT_KIND_TAKEN;
   if (channel.effects.length >= MAX_EFFECTS_PER_CHANNEL) return TOO_MANY_EFFECTS;
   if (kind === "noiseSuppression" && noiseSuppressionCount(channels) >= MAX_NOISE_SUPPRESSION) return TOO_MANY_NOISE_SUPPRESSION;
   return null;
@@ -87,6 +89,7 @@ export function addProblem(channels: readonly Channel[], channelId: string, kind
 
 /** The short word beside a menu item the chain cannot take. */
 export function addHint(problem: string): string {
+  if (problem === EFFECT_KIND_TAKEN) return "Already added";
   return problem === TOO_MANY_EFFECTS ? "Chain full" : problem === TOO_MANY_NOISE_SUPPRESSION ? `Limit ${MAX_NOISE_SUPPRESSION}` : "Unavailable";
 }
 
@@ -99,6 +102,7 @@ export function moveProblem(channels: readonly Channel[], effectId: string, chan
   const len = target.effects.length;
   if (target.id === found.channel.id) return Number.isInteger(index) && index >= 0 && index < len ? null : "index is out of range";
   if (!Number.isInteger(index) || index < 0 || index > len) return "index is out of range";
+  if (target.effects.some((e) => e.kind === found.effect.kind)) return EFFECT_KIND_TAKEN;
   return len >= MAX_EFFECTS_PER_CHANNEL ? TOO_MANY_EFFECTS : null;
 }
 

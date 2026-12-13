@@ -147,9 +147,13 @@ fn a_model_that_cannot_load_shows_as_failed() {
 
 #[test]
 fn a_second_noise_suppression_effect_gets_its_own_status_and_insert() {
-    let run = Running::start("noise-second", silence(), |_| {});
+    let run = Running::start("noise-second", silence(), |rig| {
+        let mic = rig.state.channels.iter_mut().find(|c| c.id == "mic").unwrap();
+        let second = Effect { id: "mic-noise-2".to_string(), ..mic.effects[0].clone() };
+        mic.effects.insert(1, second);
+    });
     run.send(Command::SetNoiseSuppression { enabled: Some(true), strength: None });
-    run.send(Command::AddEffect { channel: "mic".to_string(), kind: EffectKind::NoiseSuppression, index: None });
+    run.send(Command::SetEffect { effect: "mic-noise-2".to_string(), enabled: Some(true), params: None });
     run.pump_until("both inserts to play", |s| {
         let effects: Vec<&Effect> = s.channels.iter().flat_map(|c| &c.effects).filter(|e| e.kind == EffectKind::NoiseSuppression).collect();
         effects.len() == 2 && effects.iter().all(|e| e.status.is_some_and(|status| status.state == NoiseState::Active))

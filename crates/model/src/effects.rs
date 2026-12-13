@@ -124,7 +124,7 @@ impl Effect {
         Effect { id, kind, enabled, params, status: None }
     }
 
-    fn fresh(kind: EffectKind) -> Effect {
+    pub(crate) fn fresh(kind: EffectKind) -> Effect {
         Effect::new(uuid::Uuid::new_v4().simple().to_string(), kind, true, EffectParams::default_for(kind))
     }
 
@@ -219,6 +219,9 @@ pub(crate) fn add_effect(state: &mut State, channel: &str, kind: EffectKind, ind
     if index > len {
         return Err(CommandError::OutOfRange("index"));
     }
+    if state.channels[at].effects.iter().any(|e| e.kind == kind) {
+        return Err(CommandError::EffectKindTaken);
+    }
     state.check_can_add(len, kind)?;
     state.channels[at].effects.insert(index, Effect::fresh(kind));
     Ok(())
@@ -232,6 +235,7 @@ pub(crate) fn remove_effect(state: &mut State, effect: &str) -> Result<(), Comma
 
 pub(crate) fn move_effect(state: &mut State, effect: &str, channel: Option<&str>, index: usize) -> Result<(), CommandError> {
     let (from_channel, from) = effect_position(state, effect)?;
+    let kind = state.channels[from_channel].effects[from].kind;
     let to_channel = match channel {
         Some(id) => channel_index(state, id)?,
         None => from_channel,
@@ -244,6 +248,9 @@ pub(crate) fn move_effect(state: &mut State, effect: &str, channel: Option<&str>
     } else {
         if index > target_len {
             return Err(CommandError::OutOfRange("index"));
+        }
+        if state.channels[to_channel].effects.iter().any(|e| e.kind == kind) {
+            return Err(CommandError::EffectKindTaken);
         }
         if target_len >= MAX_EFFECTS_PER_CHANNEL {
             return Err(CommandError::TooManyEffects);
