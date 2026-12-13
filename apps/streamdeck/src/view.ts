@@ -1,4 +1,4 @@
-import { MIX_IDS, SILENCE_DB, clamp, dbToLevel, volumePercent, type Appearance, type Channel, type Command, type Listen, type Meters, type Mix, type MixId, type State, type VideoState, GLYPHS, type GlyphId, ICON_PATHS, type Discord, type DiscordDevice, type OwnDevice } from "@app/client";
+import { MIX_IDS, SILENCE_DB, clamp, dbToLevel, volumePercent, type Appearance, type Channel, type Command, type Listen, type Meters, type Mix, type MixId, type State, type VideoState, GLYPHS, type GlyphId, ICON_PATHS, type Discord, type DiscordDevice, type OwnDevice, type Effect } from "@app/client";
 import { brand } from "./generated/brand.ts";
 
 const DIAL_STEP = 0.02;
@@ -554,10 +554,16 @@ export type NoiseKeyView =
 	| { kind: "offline" }
 	| { kind: "ready"; label: string; status: "off" | "loading" | "active" | "failed" };
 
+// The key acts on the first noise suppression effect of the Mic chain, like the setNoiseSuppression command.
+function micNoise(state: State): Effect | undefined {
+	return state.channels.find((channel) => channel.kind === "mic")?.effects.find((effect) => effect.kind === "noiseSuppression");
+}
+
 export function noiseKeyView(state: State | null): NoiseKeyView {
 	if (!state) return { kind: "offline" };
-	const { enabled, state: engine } = state.noiseSuppression;
-	return { kind: "ready", label: "Noise", status: enabled ? (engine === "off" ? "loading" : engine) : "off" };
+	const noise = micNoise(state);
+	const engine = noise?.status?.state ?? "off";
+	return { kind: "ready", label: "Noise", status: noise?.enabled ? (engine === "off" ? "loading" : engine) : "off" };
 }
 
 export function noiseKeyCard(view: Extract<NoiseKeyView, { kind: "ready" }>): KeyCard {
@@ -580,7 +586,7 @@ export function noiseKeyImage(view: Extract<NoiseKeyView, { kind: "ready" }>): s
 
 export function noiseCommand(state: State | null): Command | null {
 	if (!state) return null;
-	return { type: "setNoiseSuppression", enabled: !state.noiseSuppression.enabled };
+	return { type: "setNoiseSuppression", enabled: !micNoise(state)?.enabled };
 }
 
 export function privacyCommand(state: State | null): Command | null {

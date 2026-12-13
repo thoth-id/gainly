@@ -148,7 +148,7 @@ test("meters are kept while online and cleared when the connection drops", async
   t.mock.timers.enable({ apis: ["setTimeout"] });
   const { connection, sockets } = await started();
   const socket = sockets[0] as FakeSocket;
-  const meters: Meters = { channels: {}, mixes: { personal: [-120, -120], chat: [-120, -120], stream: [-120, -120] }, sends: {}, sounds: {} };
+  const meters: Meters = { channels: {}, mixes: { personal: [-120, -120], chat: [-120, -120], stream: [-120, -120] }, sends: {}, sounds: {}, effects: {} };
   const seen: unknown[] = [];
   connection.on("meters", () => seen.push(connection.meters));
   socket.receive(hello(1));

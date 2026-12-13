@@ -62,12 +62,12 @@ fn default_state_json_matches_protocol_shape() {
     };
     assert_eq!(
         keys(&value),
-        ["channels", "devices", "dialMix", "discord", "engine", "hardwareTarget", "hardwareVolume", "listen", "mediaPause", "mic", "mixes", "noiseSuppression", "nowPlaying", "overrides", "playing", "privacy", "product", "revision", "runningApps", "selection", "sounds", "talk", "video"]
+        ["channels", "devices", "dialMix", "discord", "engine", "hardwareTarget", "hardwareVolume", "listen", "mediaPause", "mic", "mixes", "nowPlaying", "overrides", "playing", "privacy", "product", "revision", "runningApps", "selection", "sounds", "talk", "video"]
     );
     assert_eq!(keys(&value["engine"]), ["driverInstalled", "message", "running", "sampleRate", "xruns"]);
     assert_eq!(keys(&value["devices"]), ["icons", "info", "inputs", "outputs", "own"]);
     assert_eq!(keys(&value["selection"]), ["micUid", "personalOutputUid"]);
-    assert_eq!(value["mic"], json!({"enabled": true, "active": false, "reasons": [], "gainDb": 0.0, "gainEnabled": true}));
+    assert_eq!(value["mic"], json!({"enabled": true, "active": false, "reasons": []}));
     assert!(value["selection"]["micUid"].is_null());
     assert!(value["engine"]["message"].is_null());
     assert_eq!(value["talk"], json!({"pushToTalk": [], "active": null, "mutedSpeech": false}));
@@ -76,7 +76,7 @@ fn default_state_json_matches_protocol_shape() {
     assert_eq!(value["listen"], "personal");
     assert_eq!(value["hardwareVolume"], "headphones");
     assert!(value["hardwareTarget"].is_null());
-    assert_eq!(keys(&value["channels"][0]), ["appearance", "capture", "id", "kind", "name", "sends"]);
+    assert_eq!(keys(&value["channels"][0]), ["appearance", "capture", "effects", "id", "kind", "name", "sends"]);
     assert_eq!(value["channels"][0]["capture"], json!({"active": false, "reasons": []}));
     assert_eq!(value["channels"][0]["kind"], "mic");
     assert_eq!(keys(&value["channels"][0]["sends"]), ["chat", "personal", "stream"]);
@@ -120,18 +120,19 @@ fn messages_json_shape() {
             mixes: MixMeters { personal: [-120.0; 2], chat: [-120.0; 2], stream: [-120.0; 2] },
             sends: [("mic".to_string(), MixMeters { personal: [-20.0, -120.0], chat: [-120.0; 2], stream: [-120.0; 2] })].into(),
             sounds: [("s1".to_string(), 0.25)].into(),
-            mic_denoised: Some([-40.0, -120.0]),
-            mic_processed: Some([-30.0, -120.0]),
-            mic_limiter_reduction_db: Some(3.5),
+            effects: [
+                ("mic-noise".to_string(), EffectMeters { peak: [-40.0, -120.0], limiter_reduction_db: None }),
+                ("mic-gain".to_string(), EffectMeters { peak: [-30.0, -120.0], limiter_reduction_db: Some(3.5) }),
+            ]
+            .into(),
         },
     };
     let value = serde_json::to_value(meters).unwrap();
     assert_eq!(value["meters"]["channels"]["mic"], json!([-12.0, -120.0]));
     assert_eq!(value["meters"]["mixes"]["stream"], json!([-120.0, -120.0]));
     assert_eq!(value["meters"]["sends"]["mic"]["personal"], json!([-20.0, -120.0]));
-    assert_eq!(value["meters"]["micDenoised"], json!([-40.0, -120.0]));
-    assert_eq!(value["meters"]["micProcessed"], json!([-30.0, -120.0]));
-    assert_eq!(value["meters"]["micLimiterReductionDb"], json!(3.5));
+    assert_eq!(value["meters"]["effects"]["mic-noise"], json!({"peak": [-40.0, -120.0]}));
+    assert_eq!(value["meters"]["effects"]["mic-gain"], json!({"peak": [-30.0, -120.0], "limiterReductionDb": 3.5}));
 
     let incoming: ClientMessage =
         serde_json::from_value(json!({"type": "command", "id": "x", "command": {"type": "setMixMute", "mix": "chat", "muted": true}}))

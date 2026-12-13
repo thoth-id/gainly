@@ -69,8 +69,6 @@ interface State {
     enabled: boolean;           // manual switch; false keeps the real mic closed. Stored, default true
     active: boolean;            // the real mic is open now. Runtime only
     reasons: ("chat" | "stream" | "personal")[];  // what wants it now: empty while idle, and while held open after the last need ended. Runtime only
-    gainDb: number;             // makeup gain after noise suppression, 0 to 20 dB; see Mic gain below. Stored (state version 9), default 0
-    gainEnabled: boolean;       // false treats the gain as 0 dB and keeps gainDb; the limiter stays on. Stored (state version 10), default true
   };
   channels: Channel[];          // order = display order
   mixes: Mix[];                 // always personal, chat, stream in that order
@@ -83,7 +81,6 @@ interface State {
   video: VideoState;            // see Video below
   talk: Talk;                   // push-to-talk mixes, the talk in progress and "you're muted"; see Talk and Privacy below
   privacy: Privacy;             // see Talk and Privacy below
-  noiseSuppression: NoiseSuppression; // noise suppression on the mic; see Noise suppression below
   sounds: Sound[];              // the soundboard, order = display order; see Soundboard below
   playing: string[];            // ids of the sounds playing now; runtime only
   mediaPause: MediaPause;       // what Pause media paused and skipped; runtime only; see Pause media below
@@ -214,6 +211,7 @@ interface Channel {
   kind: "mic" | "system" | "alerts" | "soundboard" | "app";
   sends: Record<MixId, { volume: number; muted: boolean }>;  // volume 0.0..1.0 (linear UI scale, mapped to dB in the engine)
   appearance: Appearance;
+  effects: Effect[];            // the effect chain, first to last; see Effect chains below. Stored (state version 11), default []
 }
 
 interface Mix { id: MixId; name: string; volume: number; muted: boolean; destination: string; appearance: Appearance; hidden: boolean }
@@ -237,7 +235,7 @@ interface AppOverride { bundleId: string; appName: string; channelId: string; ac
 interface RunningApp { bundleId: string; name: string; pid: number; iconVersion: string | null }   // iconVersion: build and short version of the installed app, null when unknown
 ```
 
-Defaults on first start: channels `mic` (Mic), `system` (System), `alerts` (Alerts) and `soundboard` (Soundboard); all sends at 1.0 unmuted, except `system` to `chat` muted (avoids sending the call back to itself) and `alerts` to `chat` and `stream` muted (alert sounds are for the headphones only; ADR-0027). A stored state without the soundboard channel gets it after `system` when it loads; one without `alerts` (version 5 and older) gets it right after `system`, with those defaults. `state.json` is version 8; an older build cannot read it and falls back to the last version 7 backup. `selection` starts as null for both roles: a channel or mix with no selected device is silent until a client selects one (the core never picks a device on its own, so a headset microphone is not switched to its call mode by surprise). Mix destinations: `personal` to the selected real output (empty string while none), `chat` to `Virtual Chat`, `stream` to `Virtual Stream`.
+Defaults on first start: channels `mic` (Mic), `system` (System), `alerts` (Alerts) and `soundboard` (Soundboard); all sends at 1.0 unmuted, except `system` to `chat` muted (avoids sending the call back to itself) and `alerts` to `chat` and `stream` muted (alert sounds are for the headphones only; ADR-0027). A stored state without the soundboard channel gets it after `system` when it loads; one without `alerts` (version 5 and older) gets it right after `system`, with those defaults. `state.json` is version 11; an older build cannot read it and falls back to the last version 10 backup. The default Mic chain is a disabled noise suppression and a gain of 0 dB, so the limiter is on from the start (see Effect chains). `selection` starts as null for both roles: a channel or mix with no selected device is silent until a client selects one (the core never picks a device on its own, so a headset microphone is not switched to its call mode by surprise). Mix destinations: `personal` to the selected real output (empty string while none), `chat` to `Virtual Chat`, `stream` to `Virtual Stream`.
 
 ## Meters
 
@@ -247,13 +245,16 @@ interface Meters {
   mixes: Record<MixId, [number, number]>;      // after the mix fader and mute
   sends: Record<string, Record<MixId, [number, number]>>;  // per channel and mix, after the send fader
   sounds: Record<string, number>;              // playing sounds only: how far into the clip, 0.0 to 1.0
-  micDenoised?: [number, number];              // Mic peak L, R in dBFS right after noise suppression, before the gain; only present while noiseSuppression.state is "active"
-  micProcessed?: [number, number];             // Mic peak L, R in dBFS after noise suppression, gain and limiter, before the faders; only present while noiseSuppression.state is "active" or the effective gain (gainEnabled ? gainDb : 0) is above 0
-  micLimiterReductionDb?: number;              // strongest gain reduction of the mic limiter in the window, in dB (0 when it did not act); present with micProcessed
+  effects: Record<string, EffectMeters>;       // per effect id of every chain; see Effect chains
+}
+
+interface EffectMeters {
+  peak: [number, number];                      // peak L, R in dBFS right after the effect, before the next one
+  limiterReductionDb?: number;                 // gain effects only: strongest reduction of the limiter in the window, in dB (0 when it did not act)
 }
 ```
 
-A send level is the channel's input peak times the send's own gain: the send volume through the fader taper (0.5 is -30 dB) and 0 while the send is muted, so it is -120. For the Mic that gain is the effective one (see Talk and Privacy): a push-to-talk mix, Privacy or a talk's `close` shows -120 even when the send is not muted. The mix fader is not part of it. A channel without an engine slot has no entry in `sends`; clients treat it as -120. `micProcessed` is the same peak window as `channels.mic`, taken after the noise suppression insert, the mic gain and the limiter (see Noise suppression and Mic gain); it is absent unless suppression is active or the gain is above 0 dB. Clients that ignore `sends`, `sounds`, `micDenoised`, `micProcessed` or `micLimiterReductionDb` keep working.
+A send level is the channel's input peak times the send's own gain: the send volume through the fader taper (0.5 is -30 dB) and 0 while the send is muted, so it is -120. For the Mic that gain is the effective one (see Talk and Privacy): a push-to-talk mix, Privacy or a talk's `close` shows -120 even when the send is not muted. The mix fader is not part of it. A channel without an engine slot has no entry in `sends`; clients treat it as -120. `channels` stays the raw input of the channel, before its effect chain; each entry of `effects` is the same peak window taken after that effect. Clients that ignore `sends`, `sounds` or `effects` keep working.
 
 ## Commands
 
@@ -287,8 +288,12 @@ type Command =
   | { type: "setPushToTalk"; mix: MixId; enabled: boolean }
   | { type: "setPrivacy"; enabled: boolean }
   | { type: "setPrivacyScene"; sceneId: string | null }              // errors for an unknown scene
-  | { type: "setNoiseSuppression"; enabled?: boolean; strength?: number } // see Noise suppression below
-  | { type: "setMicGain"; db?: number; enabled?: boolean }  // see Mic gain below; db errors outside 0 to 20
+  | { type: "addEffect"; channel: string; kind: EffectKind; index?: number }  // see Effect chains below
+  | { type: "removeEffect"; effect: string }
+  | { type: "moveEffect"; effect: string; channel?: string; index: number }
+  | { type: "setEffect"; effect: string; enabled?: boolean; params?: EffectParams }
+  | { type: "setNoiseSuppression"; enabled?: boolean; strength?: number } // alias for the Mic chain; see Effect chains below
+  | { type: "setMicGain"; db?: number; enabled?: boolean }  // alias for the Mic chain; see Effect chains below
   | { type: "pauseMedia" }                                           // see Pause media below
   | { type: "resumeMedia" }
   | { type: "watchNowPlaying"; enabled: boolean }                    // see Now Playing below
@@ -302,7 +307,7 @@ type Command =
   | VideoCommand;                                                   // see Video below
 ```
 
-All commands are idempotent except `adjustVolume`, and `playSound` in modes `play` and `toggle`. Errors: unknown channel or mix, value out of range, device not found, the app's own device.
+All commands are idempotent except `adjustVolume`, and `playSound` in modes `play` and `toggle`. Errors: unknown channel, mix or effect, value out of range, device not found, the app's own device, and the effect limits below.
 
 ## Talk and Privacy
 
@@ -331,34 +336,35 @@ interface Privacy {
 - `mutedSpeech` is not computed while a talk runs or its release hold lasts.
 - Errors: `setPrivacyScene` with an unknown scene.
 
-## Noise suppression
+## Effect chains
 
-The core cleans the mic once, before any mix gets it (ADR-0040): keyboard, desk knocks, fans and background voices are turned down, and the sends, the stream and the call all hear the cleaned signal. The channel meter (`meters.channels.mic`) and the "you're muted" check keep reading the raw mic; `meters.micDenoised` is the cleaned level right after the suppressor and `meters.micProcessed` the final level after the gain and limiter, both before the send faders.
+Every channel has an ordered chain of effects, `channel.effects`, that runs right after the channel's input is read and before its meters and sends (ADR-0042, which replaces the Mic-only noise suppression and mic gain of ADR-0040 and ADR-0041). Every mix gets the processed signal. The raw channel meter (`meters.channels`) and the "you're muted" check keep reading the raw input. A channel with no effects adds no latency.
 
 ```ts
-interface NoiseSuppression {
-  enabled: boolean;             // stored (state version 8), default false
-  strength: number;             // 0 (light) to 1 (strongest). Stored, default 0.7
-  state: "off" | "loading" | "active" | "failed";  // runtime only
-  latencyMs: number;            // delay the mic has now; 0 unless active. Runtime only
-  misses: number;               // frames played uncleaned because the worker was late, since the app started. Runtime only
+type EffectKind = "noiseSuppression" | "gain";
+type EffectParams = { strength: number } | { db: number };   // strength 0..1 for noiseSuppression, db 0..20 for gain
+
+interface Effect {
+  id: string;                   // created by the core, stable across moves
+  kind: EffectKind;
+  enabled: boolean;             // stored
+  params: EffectParams;         // must match the kind. Stored
+  status?: {                    // noiseSuppression only. Runtime only: never stored
+    state: "off" | "loading" | "active" | "failed";
+    latencyMs: number;          // delay the channel has now through this effect; 0 unless active
+    misses: number;             // frames played uncleaned because the worker was late, since the app started
+  };
 }
 ```
 
-- `setNoiseSuppression { enabled?, strength? }` sets the fields sent and keeps the others. `strength` outside 0 to 1 is an error and changes nothing. A file older than version 8 loads with it off at the default strength.
-- Turning it on loads the model in the background: `state` is `loading` until the first cleaned audio plays, then `active`. It is also `loading` while the mic is closed, because the engine only runs while the mic is open (ADR-0018). `failed` means the model could not load; `enabled` stays true and turning it off and on again tries again.
-- While `active` the mic reaches every mix `latencyMs` later (about 41 ms). Off adds no delay.
-- Runtime fields change at most four times a second, `misses` at most every 2 s, and nothing is published while they stay the same.
-
-## Mic gain
-
-A makeup gain for a quiet mic, with a limiter that is always on (ADR-0041). Both sit on the Mic right after noise suppression (or right after the raw mic while it is off), so every mix gets the same signal. The faders stay 0 to 100 %.
-
-- `setMicGain { db?, enabled? }` sets `mic.gainDb` and `mic.gainEnabled`; fields left out keep their value, so `{ db }` alone still works as before. `db` must be a finite number from 0 to 20, otherwise the command fails with an out-of-range error and changes nothing (the switch too). The engine moves to the new gain smoothly, so there is no click. A file older than version 9 loads with 0 dB, one older than version 10 with the gain on; a stored value outside the range is clamped.
-- With `gainEnabled` false the engine applies 0 dB and `gainDb` is kept for when it is switched on again. The limiter stays on.
-- The limiter is a stereo-linked peak limiter with a ceiling of -1 dBFS, about 1 ms of lookahead and a release of about 100 ms. Nothing leaves the Mic above -1 dBFS, at any gain. It also acts at 0 dB, on a mic hotter than the ceiling.
-- The lookahead delays the mic by 1 ms in every mix, with or without suppression.
-- `meters.channels.mic` and the "you're muted" check keep reading the raw mic. `meters.micProcessed` is the final signal (suppressor, gain, limiter) and `meters.micLimiterReductionDb` says how far the limiter pulled the level down in that window, so a client can show when it acts. `meters.micDenoised` is the level between the two, so a client can show each stage's own meter. `micDenoised` is published while suppression is active; `micProcessed` and `micLimiterReductionDb` while suppression is active or the effective gain is above 0; a hot mic that the limiter catches at 0 dB shows only on the raw meter.
+- A chain holds at most 4 effects and at most 3 `noiseSuppression` effects exist across all channels, because each one runs its own worker thread. Defaults of a new effect: enabled, `strength` 0.7, `db` 0. The chain is stored in `state.json` (state version 11) as part of each channel.
+- `addEffect { channel, kind, index? }` inserts at `index` (default the end; an index past the end is an error). `removeEffect { effect }` drops it. `moveEffect { effect, channel?, index }` moves it inside its chain, or to `channel`, and `index` is its place in the chain after the move; the id stays. `setEffect { effect, enabled?, params? }` changes the fields sent and keeps the others; `params` must match the kind and be in range. A failed command changes nothing. Moving to or adding in a full chain is `too many effects on the channel (limit 4)`; a fourth noise suppression is `too many noise suppression effects (limit 3)`; the other errors are `unknown channel`, `unknown effect`, `params do not match the kind of the effect` and `strength is out of range` or `db is out of range`.
+- `noiseSuppression` cleans in mono: a stereo channel is downmixed and the cleaned signal goes to both sides. It is meant for voice. `strength` goes from 0 (light) to 1 (strongest). Turning it on loads the model in the background: `status.state` is `loading` until the first cleaned audio plays, then `active`. It is also `loading` while the channel's input is closed, because the engine only runs while the input is open (ADR-0018). `failed` means the model could not load; `enabled` stays true, and turning it off and on again tries again. While `active` the channel reaches every mix `status.latencyMs` later (about 41 ms on top of the engine block). Off adds no delay. Status changes at most four times a second, `misses` at most every 2 s, and nothing is published while they stay the same.
+- `gain` is a makeup gain from 0 to 20 dB with an always-on limiter: a stereo-linked peak limiter with a ceiling of -1 dBFS, about 1 ms of lookahead and a release of about 100 ms. Nothing leaves a gain effect above -1 dBFS, at any gain, and the limiter also acts at 0 dB on a signal hotter than the ceiling. With `enabled` false the gain is 0 dB and `params.db` is kept for when it is switched on again; the limiter stays on. The lookahead delays the channel by 1 ms. Changes of the value are smoothed, so there is no click.
+- The order is the user's: a gain before noise suppression is allowed, though it lifts the noise the model has to remove. Adding, removing or moving an effect fades the channel out and in over a few milliseconds, so it does not click; switching an effect on or off is smoothed by the effect.
+- Meters: each effect publishes `meters.effects[effect.id]` (see Meters), the peak after it and, for a gain, `limiterReductionDb`. The peak of the last effect is what the sends read. An entry can be missing, or read -120, for a moment while a layout change fades the channel, and always for a channel without an engine slot.
+- `setNoiseSuppression { enabled?, strength? }` and `setMicGain { db?, enabled? }` stay as aliases for older clients, such as the Stream Deck plugin. Each acts on the first effect of its kind in the Mic chain, with fields left out keeping their value, and adds the effect when the chain has none: noise suppression at the start, gain at the end. An added effect is switched off unless `enabled: true` is sent, so `{ strength }` or `{ db }` alone keep their old meaning of a stored setting. Turning noise suppression or the gain off when the Mic has none changes nothing, and so does either alias when there is no Mic channel. The same errors apply, so `db` outside 0 to 20 or `strength` outside 0 to 1 fails and changes nothing (the switch too), and a full chain or the noise suppression limit fails the add.
+- Versions: a file older than version 11 gets the Mic chain `[noiseSuppression, gain]` from the values it stored (noise suppression off at strength 0.7 before version 8, gain 0 dB before version 9, gain on before version 10); other channels start empty. Stored values out of range are clamped, and a stored chain over the limits or with params that do not match the kind is cut down on load. The old `noiseSuppression` state field, `mic.gainDb`, `mic.gainEnabled`, `meters.micDenoised`, `meters.micProcessed` and `meters.micLimiterReductionDb` are gone.
 
 ## Pause media
 

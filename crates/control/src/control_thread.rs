@@ -53,7 +53,12 @@ fn params_only(command: &Command) -> bool {
             | Command::SetChannelAppearance { .. }
             | Command::SetDeviceIcon { .. }
             | Command::SetMixAppearance { .. }
+            | Command::SetNoiseSuppression { .. }
             | Command::SetMicGain { .. }
+            | Command::AddEffect { .. }
+            | Command::RemoveEffect { .. }
+            | Command::MoveEffect { .. }
+            | Command::SetEffect { .. }
     )
 }
 

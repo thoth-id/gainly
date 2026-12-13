@@ -1,10 +1,11 @@
 use assert_no_alloc::assert_no_alloc;
 
 use crate::bridge::{BridgeConfig, bridge};
+use crate::chain::Stage;
 use crate::engine::{Command, engine};
 use crate::frames::{CHANNELS, SAMPLE_RATE, peak};
 use crate::gain::to_dbfs;
-use crate::mic_dynamics::{CEILING, LOOKAHEAD_FRAMES, MAX_GAIN_DB, MicDynamics, db_to_gain};
+use crate::dynamics::{CEILING, LOOKAHEAD_FRAMES, MAX_GAIN_DB, GainBlock, db_to_gain};
 use crate::params::{MIC_SLOT, Mix};
 
 const BLOCK: usize = 480;
@@ -18,7 +19,7 @@ fn sine(frames: usize, amplitude: f32, offset: usize) -> Vec<f32> {
         .collect()
 }
 
-fn run(dynamics: &mut MicDynamics, input: &[f32], target: f32) -> (Vec<f32>, f32) {
+fn run(dynamics: &mut GainBlock, input: &[f32], target: f32) -> (Vec<f32>, f32) {
     let mut out = input.to_vec();
     let mut reduction = 0.0_f32;
     for block in out.chunks_mut(BLOCK * CHANNELS) {
@@ -44,7 +45,7 @@ fn db_maps_to_linear_gain_inside_the_range() {
 
 #[test]
 fn applies_the_gain_below_the_ceiling() {
-    let mut dynamics = MicDynamics::new();
+    let mut dynamics = GainBlock::new();
     let target = db_to_gain(6.0);
     let input = sine(SAMPLE_RATE as usize, 0.1, 0);
     let (out, reduction) = run(&mut dynamics, &input, target);
@@ -55,7 +56,7 @@ fn applies_the_gain_below_the_ceiling() {
 
 #[test]
 fn passes_signals_below_the_ceiling_unchanged_after_the_lookahead() {
-    let mut dynamics = MicDynamics::new();
+    let mut dynamics = GainBlock::new();
     let input = sine(10_000, 0.8, 0);
     let (out, reduction) = run(&mut dynamics, &input, 1.0);
     assert_eq!(reduction, 0.0);
@@ -66,7 +67,7 @@ fn passes_signals_below_the_ceiling_unchanged_after_the_lookahead() {
 
 #[test]
 fn returns_to_unity_after_limiting() {
-    let mut dynamics = MicDynamics::new();
+    let mut dynamics = GainBlock::new();
     let loud = sine(4_800, 1.0, 0);
     let (_, reduction) = run(&mut dynamics, &loud, db_to_gain(MAX_GAIN_DB));
     assert!(reduction > 10.0);
@@ -81,7 +82,7 @@ fn returns_to_unity_after_limiting() {
 
 #[test]
 fn never_exceeds_the_ceiling_with_a_boosted_full_scale_input() {
-    let mut dynamics = MicDynamics::new();
+    let mut dynamics = GainBlock::new();
     let target = db_to_gain(MAX_GAIN_DB);
     let mut input = sine(48_000, 1.0, 0);
     input[20_000..20_004].fill(1.0);
@@ -93,7 +94,7 @@ fn never_exceeds_the_ceiling_with_a_boosted_full_scale_input() {
 
 #[test]
 fn never_exceeds_the_ceiling_on_a_sudden_burst_after_silence() {
-    let mut dynamics = MicDynamics::new();
+    let mut dynamics = GainBlock::new();
     let mut input = vec![0.0_f32; 4_000];
     input.extend(std::iter::repeat_n(1.0_f32, 2_000));
     input.extend(std::iter::repeat_n(0.0_f32, 4_000));
@@ -104,7 +105,7 @@ fn never_exceeds_the_ceiling_on_a_sudden_burst_after_silence() {
 
 #[test]
 fn the_two_channels_are_reduced_together() {
-    let mut dynamics = MicDynamics::new();
+    let mut dynamics = GainBlock::new();
     let input: Vec<f32> = (0..10_000).flat_map(|_| [1.0_f32, 0.1]).collect();
     let (out, _) = run(&mut dynamics, &input, 1.0);
     let tail = &out[out.len() - 2 * CHANNELS..];
@@ -114,7 +115,7 @@ fn the_two_channels_are_reduced_together() {
 
 #[test]
 fn recovers_after_a_peak() {
-    let mut dynamics = MicDynamics::new();
+    let mut dynamics = GainBlock::new();
     let mut input = sine(2_000, 1.0, 0);
     input.extend(sine(48_000, 0.3, 0));
     let (out, _) = run(&mut dynamics, &input, 1.0);
@@ -124,7 +125,7 @@ fn recovers_after_a_peak() {
 
 #[test]
 fn gain_changes_are_smooth() {
-    let mut dynamics = MicDynamics::new();
+    let mut dynamics = GainBlock::new();
     let steady = vec![0.05_f32; 4_000 * CHANNELS];
     let (before, _) = run(&mut dynamics, &steady, 1.0);
     let (after, _) = run(&mut dynamics, &steady, db_to_gain(MAX_GAIN_DB));
@@ -136,7 +137,7 @@ fn gain_changes_are_smooth() {
 
 #[test]
 fn non_finite_input_stays_silent_and_bounded() {
-    let mut dynamics = MicDynamics::new();
+    let mut dynamics = GainBlock::new();
     let mut input = sine(2_000, 0.5, 0);
     input[100] = f32::NAN;
     input[200] = f32::INFINITY;
@@ -153,7 +154,8 @@ fn the_engine_limits_the_mic_without_allocating() {
     let shared = std::sync::Arc::clone(handle.shared());
     shared.params.set_target(MIC_SLOT, Mix::Chat, 1.0);
     shared.params.set_send_gain(MIC_SLOT, Mix::Chat, 1.0);
-    shared.params.set_mic_gain_db(MAX_GAIN_DB);
+    shared.chains.set_layout(MIC_SLOT, &[Stage::Gain]);
+    shared.chains.set_gain(MIC_SLOT, 0, db_to_gain(MAX_GAIN_DB));
 
     let mut out = vec![0.0_f32; BLOCK * CHANNELS];
     let mut loudest_out = 0.0_f32;
@@ -164,9 +166,9 @@ fn the_engine_limits_the_mic_without_allocating() {
     }
     assert!(loudest_out <= CEILING);
     assert!(loudest_out > 0.5);
-    assert!(shared.meters.take_mic_limiter() > 10.0);
-    let processed = shared.meters.take_mic_processed();
+    assert!(shared.meters.take_limiter(MIC_SLOT, 0) > 10.0);
+    let processed = shared.meters.take_effect(MIC_SLOT, 0);
     assert!(processed[0] <= CEILING && processed[0] > 0.5);
     assert!(to_dbfs(processed[0]) <= -0.99);
-    assert_eq!(shared.meters.take_mic_limiter(), 0.0);
+    assert_eq!(shared.meters.take_limiter(MIC_SLOT, 0), 0.0);
 }

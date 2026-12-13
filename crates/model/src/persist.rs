@@ -6,12 +6,12 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 
 use crate::appearance::{Appearance, IconId};
-use crate::command::{MAX_CHANNELS, MAX_MIC_GAIN_DB, checked_name};
+use crate::command::{MAX_CHANNELS, checked_name};
 use crate::devices::{MAX_REMEMBERED, remembered_stub};
+use crate::effects::{DEFAULT_NOISE_STRENGTH, Effect, clean_chains, mic_chain};
 use crate::hardware::HardwareVolume;
-use crate::noise_suppression::DEFAULT_NOISE_STRENGTH;
 use crate::sound::{MAX_SOUND_MS, MAX_SOUNDS, Sound, checked_category, checked_emoji, sound_file_is_valid};
-use crate::state::{ALERTS_CHANNEL_ID, AppOverride, CaptureStatus, Channel, ChannelKind, Device, Devices, Listen, MixId, SOUNDBOARD_CHANNEL_ID, Selection, State, default_gain_enabled};
+use crate::state::{ALERTS_CHANNEL_ID, AppOverride, CaptureStatus, Channel, ChannelKind, Device, Devices, Listen, MixId, SOUNDBOARD_CHANNEL_ID, Selection, State};
 use crate::video::{
     BUILTIN_BRB_IMAGE_ID, ImageInfo, Layer, Scene, Source, SourceKind, VideoState, builtin_brb_image, crop_is_valid,
     image_dimensions_are_valid, new_source, normalized_color, opacity_is_valid, rect_is_valid,
@@ -28,7 +28,9 @@ use crate::video::{
 /// 8 added noise suppression on the mic; older files load with it off at the default strength.
 /// 9 added the mic gain; older files load with 0 dB.
 /// 10 added the mic gain switch; older files load with it on.
-pub const STATE_VERSION: u32 = 10;
+/// 11 moved noise suppression and the mic gain into the effect chains of the channels; older
+/// files get the Mic chain `[noiseSuppression, gain]` from the values they stored.
+pub const STATE_VERSION: u32 = 11;
 const OLDEST_READABLE_VERSION: u32 = 1;
 
 const STATE_FILE: &str = "state.json";
@@ -226,17 +228,14 @@ struct StoredState {
     /// Missing in files older than version 7, which get the default scene. A null is a choice.
     #[serde(default)]
     privacy_scene_id: Option<String>,
-    /// Missing in files older than version 8.
-    #[serde(default)]
+    /// The next four are read from files older than version 11 and never written.
+    #[serde(default, skip_serializing)]
     noise_suppression_enabled: bool,
-    /// Missing in files older than version 8.
-    #[serde(default = "default_noise_strength")]
+    #[serde(default = "default_noise_strength", skip_serializing)]
     noise_suppression_strength: f32,
-    /// Missing in files older than version 9.
-    #[serde(default)]
+    #[serde(default, skip_serializing)]
     mic_gain_db: f32,
-    /// Missing in files older than version 10.
-    #[serde(default = "default_gain_enabled")]
+    #[serde(default = "enabled_by_default", skip_serializing)]
     mic_gain_enabled: bool,
 }
 
@@ -244,7 +243,7 @@ impl StoredState {
     fn from_state(state: &State) -> StoredState {
         StoredState {
             version: STATE_VERSION,
-            channels: state.channels.iter().cloned().map(|c| Channel { capture: CaptureStatus::default(), ..c }).collect(),
+            channels: state.channels.iter().cloned().map(|c| Channel { capture: CaptureStatus::default(), effects: c.effects.into_iter().map(|e| Effect { status: None, ..e }).collect(), ..c }).collect(),
             mixes: state.mixes.iter().map(|m| StoredMix { id: m.id, volume: m.volume, muted: m.muted, appearance: m.appearance, hidden: m.hidden }).collect(),
             selection: state.selection.clone(),
             mic_enabled: state.mic.enabled,
@@ -258,10 +257,10 @@ impl StoredState {
             device_icons: state.devices.icons.iter().map(|(uid, icon)| (uid.clone(), icon_text(*icon))).collect(),
             push_to_talk: state.talk.push_to_talk.clone(),
             privacy_scene_id: state.privacy.scene_id.clone(),
-            noise_suppression_enabled: state.noise_suppression.enabled,
-            noise_suppression_strength: state.noise_suppression.strength,
-            mic_gain_db: state.mic.gain_db,
-            mic_gain_enabled: state.mic.gain_enabled,
+            noise_suppression_enabled: false,
+            noise_suppression_strength: DEFAULT_NOISE_STRENGTH,
+            mic_gain_db: 0.0,
+            mic_gain_enabled: true,
         }
     }
 
@@ -305,6 +304,12 @@ impl StoredState {
             state.mixes.iter_mut().for_each(|m| m.hidden = false);
         }
         state.channels = self.channels;
+        clean_chains(&mut state.channels);
+        if self.version < 11 {
+            if let Some(mic) = state.channels.iter_mut().find(|c| c.kind == ChannelKind::Mic) {
+                mic.effects = mic_chain(self.noise_suppression_enabled, self.noise_suppression_strength, self.mic_gain_db, self.mic_gain_enabled);
+            }
+        }
         if !state.channels.iter().any(|c| c.kind == ChannelKind::Alerts) {
             let at = state.channels.iter().position(|c| c.kind == ChannelKind::System).map_or(0, |i| i + 1);
             state.channels.insert(at, State::default_alerts_channel());
@@ -348,10 +353,6 @@ impl StoredState {
         } else {
             self.privacy_scene_id.filter(|id| state.video.scenes.iter().any(|s| &s.id == id))
         };
-        state.noise_suppression.enabled = self.noise_suppression_enabled;
-        state.noise_suppression.strength = if self.noise_suppression_strength.is_finite() { unit(self.noise_suppression_strength) } else { DEFAULT_NOISE_STRENGTH };
-        state.mic.gain_db = if self.mic_gain_db.is_finite() { self.mic_gain_db.clamp(0.0, MAX_MIC_GAIN_DB) } else { 0.0 };
-        state.mic.gain_enabled = self.mic_gain_enabled;
         Ok(state)
     }
 }

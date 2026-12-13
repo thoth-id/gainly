@@ -89,14 +89,10 @@ impl<'a> Context<'a> {
         self.session.runtime.shared()
     }
 
-    /// Turns noise suppression on the mic on or off and sets its strength, 0 to 1 (ADR-0040).
-    pub fn set_mic_noise_suppression(&mut self, enabled: bool, strength: f32) {
-        self.session.runtime.set_mic_noise_suppression(enabled, strength);
-    }
-
-    /// None while there is no audio engine.
-    pub fn mic_noise_status(&self) -> Option<NoiseStatus> {
-        self.session.runtime.mic_noise_status()
+    /// How a noise suppression effect is doing (ADR-0040, ADR-0042). None while it has no insert
+    /// or there is no audio engine.
+    pub fn noise_status(&self, effect: &str) -> Option<NoiseStatus> {
+        self.session.runtime.noise_status(effect)
     }
 
     pub fn chat_in_use(&self) -> bool {

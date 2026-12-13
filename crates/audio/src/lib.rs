@@ -1,10 +1,11 @@
 pub mod bridge;
+pub mod chain;
 pub mod denoiser;
 pub mod drift;
 pub mod engine;
 pub mod frames;
+pub mod dynamics;
 pub mod gain;
-pub mod mic_dynamics;
 pub mod mixer;
 pub mod noise;
 pub mod params;
@@ -16,7 +17,9 @@ pub mod soundboard;
 static ALLOCATOR: assert_no_alloc::AllocDisabler = assert_no_alloc::AllocDisabler;
 
 #[cfg(test)]
-mod mic_dynamics_tests;
+mod chain_tests;
+#[cfg(test)]
+mod dynamics_tests;
 #[cfg(test)]
 mod noise_tests;
 #[cfg(test)]

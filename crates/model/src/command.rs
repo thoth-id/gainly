@@ -4,6 +4,7 @@ use thiserror::Error;
 use ts_rs::TS;
 
 use crate::appearance::{Appearance, IconId};
+use crate::effects::{self, EffectKind, EffectParams, MAX_EFFECTS_PER_CHANNEL, MAX_NOISE_SUPPRESSION};
 use crate::hardware::HardwareVolume;
 use crate::now_playing::{MediaAction, PlayerHint};
 use crate::sound::{MAX_SOUNDS, SoundMode, checked_category, checked_emoji};
@@ -131,8 +132,38 @@ pub enum Command {
     SetPrivacy { enabled: bool },
     /// The scene Privacy switches to, or null for none.
     SetPrivacyScene { scene_id: Option<String> },
-    /// Turns noise suppression on the mic on or off and sets its strength, 0 to 1 (ADR-0040).
-    /// Fields left out keep their value.
+    /// Adds an effect with its default settings to a channel's chain, at `index` or at the end
+    /// (ADR-0042).
+    AddEffect {
+        channel: String,
+        kind: EffectKind,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        index: Option<usize>,
+    },
+    RemoveEffect { effect: String },
+    /// Moves an effect inside its chain, or to `channel` when given. `index` is its place in the
+    /// chain after the move.
+    MoveEffect {
+        effect: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        channel: Option<String>,
+        index: usize,
+    },
+    /// Fields left out keep their value. `params` must match the kind of the effect.
+    SetEffect {
+        effect: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        enabled: Option<bool>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        params: Option<EffectParams>,
+    },
+    /// Alias for the first noise suppression effect of the Mic chain, added at the start when
+    /// there is none (ADR-0042). Turns it on or off and sets its strength, 0 to 1. Fields left
+    /// out keep their value.
     SetNoiseSuppression {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         #[ts(optional)]
@@ -141,8 +172,9 @@ pub enum Command {
         #[ts(optional)]
         strength: Option<f32>,
     },
-    /// Sets the mic makeup gain in dB, 0 to 20, applied after noise suppression, and switches it on
-    /// or off (ADR-0041). Fields left out keep their value.
+    /// Alias for the first gain effect of the Mic chain, added at the end when there is none
+    /// (ADR-0042). Sets the gain in dB, 0 to 20, and switches it on or off. Fields left out keep
+    /// their value.
     SetMicGain {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         #[ts(optional)]
@@ -227,6 +259,14 @@ pub enum CommandError {
     InvalidImage,
     #[error("too many images (limit {MAX_IMAGES})")]
     TooManyImages,
+    #[error("unknown effect: {0}")]
+    UnknownEffect(String),
+    #[error("too many effects on the channel (limit {MAX_EFFECTS_PER_CHANNEL})")]
+    TooManyEffects,
+    #[error("too many noise suppression effects (limit {MAX_NOISE_SUPPRESSION})")]
+    TooManyNoiseSuppression,
+    #[error("params do not match the kind of the effect")]
+    EffectKindMismatch,
     #[error("unknown sound: {0}")]
     UnknownSound(String),
     #[error("too many sounds (limit {MAX_SOUNDS})")]
@@ -247,24 +287,6 @@ fn channel_mut<'a>(state: &'a mut State, id: &str) -> Result<&'a mut Channel, Co
 
 fn sound_index(state: &State, id: &str) -> Result<usize, CommandError> {
     state.sounds.iter().position(|s| s.id == id).ok_or_else(|| CommandError::UnknownSound(id.to_string()))
-}
-
-fn checked_strength(strength: f32) -> Result<f32, CommandError> {
-    if strength.is_finite() && (0.0..=1.0).contains(&strength) {
-        Ok(strength)
-    } else {
-        Err(CommandError::OutOfRange("strength"))
-    }
-}
-
-pub(crate) const MAX_MIC_GAIN_DB: f32 = 20.0;
-
-fn checked_mic_gain(db: f32) -> Result<f32, CommandError> {
-    if db.is_finite() && (0.0..=MAX_MIC_GAIN_DB).contains(&db) {
-        Ok(db)
-    } else {
-        Err(CommandError::OutOfRange("db"))
-    }
 }
 
 fn checked_volume(volume: f32) -> Result<f32, CommandError> {
@@ -331,6 +353,7 @@ pub fn apply(state: &mut State, command: Command) -> Result<(), CommandError> {
                 sends: Sends::default(),
                 appearance: Appearance::default(),
                 capture: CaptureStatus::default(),
+                effects: Vec::new(),
             });
         }
         Command::RenameChannel { channel, name } => {
@@ -470,26 +493,12 @@ pub fn apply(state: &mut State, command: Command) -> Result<(), CommandError> {
             }
             return Ok(());
         }
-        Command::SetNoiseSuppression { enabled, strength } => {
-            let strength = strength.map(checked_strength).transpose()?;
-            if let Some(enabled) = enabled {
-                state.noise_suppression.enabled = enabled;
-            }
-            if let Some(strength) = strength {
-                state.noise_suppression.strength = strength;
-            }
-            return Ok(());
-        }
-        Command::SetMicGain { db, enabled } => {
-            let db = db.map(checked_mic_gain).transpose()?;
-            if let Some(db) = db {
-                state.mic.gain_db = db;
-            }
-            if let Some(enabled) = enabled {
-                state.mic.gain_enabled = enabled;
-            }
-            return Ok(());
-        }
+        Command::AddEffect { channel, kind, index } => return effects::add_effect(state, &channel, kind, index),
+        Command::RemoveEffect { effect } => return effects::remove_effect(state, &effect),
+        Command::MoveEffect { effect, channel, index } => return effects::move_effect(state, &effect, channel.as_deref(), index),
+        Command::SetEffect { effect, enabled, params } => return effects::set_effect(state, &effect, enabled, params),
+        Command::SetNoiseSuppression { enabled, strength } => return effects::set_mic_noise_suppression(state, enabled, strength),
+        Command::SetMicGain { db, enabled } => return effects::set_mic_gain(state, db, enabled),
         Command::SetPrivacy { enabled } => {
             state.set_privacy(enabled);
             return Ok(());

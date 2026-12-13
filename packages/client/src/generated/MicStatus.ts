@@ -16,12 +16,4 @@ active: boolean,
 /**
  * What wants the mic now. Empty while idle, and while the mic is held open after the last need ended. Runtime only.
  */
-reasons: Array<CaptureReason>, 
-/**
- * Makeup gain after noise suppression, 0 to 20 dB, the same in every mix (ADR-0041). Stored.
- */
-gainDb: number, 
-/**
- * Off treats the gain as 0 dB and keeps the value; the limiter stays on. Stored.
- */
-gainEnabled: boolean, };
+reasons: Array<CaptureReason>, };

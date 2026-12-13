@@ -7,6 +7,7 @@ use std::time::{Duration, Instant};
 use assert_no_alloc::assert_no_alloc;
 
 use crate::bridge::{BridgeConfig, BridgeProducer, bridge};
+use crate::chain::Stage;
 use crate::denoiser::{Denoiser, DenoiserFactory};
 use crate::engine::{Command, Engine, EngineHandle, Retired, engine};
 use crate::frames::{CHANNELS, SAMPLE_RATE};
@@ -133,6 +134,8 @@ impl Rig {
             reference_out: Vec::new(),
         };
         rig.open_mic();
+        rig.handle.shared().chains.set_layout(MIC_SLOT, &[Stage::Noise(0)]);
+        rig.handle.shared().chains.set_noise_used(0, true);
         for handle in [&rig.handle, &rig.reference_handle] {
             handle.shared().params.set_target(MIC_SLOT, Mix::Chat, 1.0);
             handle.shared().params.set_send_gain(MIC_SLOT, Mix::Chat, 1.0);
@@ -155,7 +158,7 @@ impl Rig {
     }
 
     fn enable(&self, enabled: bool, strength: f32) {
-        self.handle.shared().noise.set(enabled, strength, &self.factory);
+        self.handle.shared().noise[0].set(enabled, strength, &self.factory);
     }
 
     fn delay(&self) -> usize {
@@ -198,7 +201,7 @@ impl Rig {
     }
 
     fn active(&self) -> bool {
-        self.handle.shared().noise.status().state == NoiseState::Active
+        self.handle.shared().noise[0].status().state == NoiseState::Active
     }
 
     /// Runs until the insert is fully faded in.
@@ -249,7 +252,7 @@ impl Rig {
 fn off_by_default_and_the_mic_passes_through_untouched() {
     let mut rig = Rig::new();
     rig.run(4000);
-    assert_eq!(rig.handle.shared().noise.status().state, NoiseState::Off);
+    assert_eq!(rig.handle.shared().noise[0].status().state, NoiseState::Off);
     rig.assert_undelayed(0, rig.out.len());
 }
 
@@ -258,15 +261,15 @@ fn the_output_is_the_cleaned_input_after_the_reported_delay() {
     let mut rig = Rig::new();
     rig.run(1000);
     rig.enable(true, 1.0);
-    assert_eq!(rig.handle.shared().noise.status().state, NoiseState::Loading);
+    assert_eq!(rig.handle.shared().noise[0].status().state, NoiseState::Loading);
     rig.engage();
-    let status = rig.handle.shared().noise.status();
+    let status = rig.handle.shared().noise[0].status();
     assert_eq!(status.delay_frames as usize, rig.delay());
     assert_eq!(status.misses, 0);
     let from = rig.out.len();
     rig.run(3000);
     rig.assert_cleaned(from, rig.out.len(), 1.0);
-    assert_eq!(rig.handle.shared().noise.status().misses, 0);
+    assert_eq!(rig.handle.shared().noise[0].status().misses, 0);
     rig.assert_smooth(BLOCK * 2);
 }
 
@@ -290,7 +293,7 @@ fn a_stalled_worker_plays_the_delayed_dry_signal_and_recovers() {
     rig.engage();
     rig.probe.hold.store(true, Ordering::Relaxed);
     rig.run(4 * rig.delay());
-    let status = rig.handle.shared().noise.status();
+    let status = rig.handle.shared().noise[0].status();
     assert!(status.misses > 0);
     assert_eq!(status.state, NoiseState::Active);
     let end = rig.out.len();
@@ -310,11 +313,11 @@ fn disabling_fades_back_to_the_dry_signal_and_detaches() {
     rig.engage();
     let disabled_at = rig.out.len();
     rig.enable(false, 1.0);
-    assert_eq!(rig.handle.shared().noise.status().state, NoiseState::Off);
+    assert_eq!(rig.handle.shared().noise[0].status().state, NoiseState::Off);
     rig.run(2000);
     let end = rig.out.len();
     rig.assert_undelayed(end - 1000, end);
-    assert_eq!(rig.handle.shared().noise.status().delay_frames, 0);
+    assert_eq!(rig.handle.shared().noise[0].status().delay_frames, 0);
     rig.assert_smooth(BLOCK * 2);
     assert!(rig.out.len() > disabled_at);
 
@@ -343,8 +346,8 @@ fn closing_the_mic_resets_the_insert_and_it_resumes_when_the_mic_returns() {
     for _ in 0..8 {
         rig.step(false);
     }
-    assert_eq!(rig.handle.shared().noise.status().delay_frames, 0);
-    assert_eq!(rig.handle.shared().noise.status().state, NoiseState::Loading);
+    assert_eq!(rig.handle.shared().noise[0].status().delay_frames, 0);
+    assert_eq!(rig.handle.shared().noise[0].status().state, NoiseState::Loading);
     rig.wait_for("the denoiser reset", || rig.probe.resets.load(Ordering::Relaxed) == 1);
     let silent = rig.out.len() - 4 * BLOCK;
     assert!(rig.out[silent..].iter().all(|v| *v == 0.0));
@@ -367,11 +370,11 @@ fn the_channel_meter_reads_the_raw_mic_and_the_sends_read_the_cleaned_one() {
     let meters = &shared.meters;
     meters.take_channel(MIC_SLOT);
     meters.take_send(MIC_SLOT, Mix::Chat);
-    meters.take_mic_processed();
+    meters.take_effect(MIC_SLOT, 0);
     rig.run(4000);
     let raw = meters.take_channel(MIC_SLOT)[0];
     let sent = meters.take_send(MIC_SLOT, Mix::Chat)[0];
-    let processed = meters.take_mic_processed()[0];
+    let processed = meters.take_effect(MIC_SLOT, 0)[0];
     assert!(raw > 0.45, "raw {raw}");
     assert!((processed - 0.25 * raw).abs() < 0.02, "processed {processed}");
     assert!((sent - 0.25 * raw).abs() < 0.02, "sent {sent}");
@@ -381,8 +384,8 @@ fn the_channel_meter_reads_the_raw_mic_and_the_sends_read_the_cleaned_one() {
 fn a_denoiser_that_does_not_load_ends_in_failed() {
     let mut rig = Rig::new();
     let factory: DenoiserFactory = Arc::new(|| Err("no model".to_string()));
-    rig.handle.shared().noise.set(true, 1.0, &factory);
-    rig.run_until("the failure", |rig| rig.handle.shared().noise.status().state == NoiseState::Failed);
+    rig.handle.shared().noise[0].set(true, 1.0, &factory);
+    rig.run_until("the failure", |rig| rig.handle.shared().noise[0].status().state == NoiseState::Failed);
     rig.run(500);
     rig.assert_undelayed(0, rig.out.len());
     rig.enable(false, 1.0);
@@ -413,7 +416,7 @@ fn the_delay_follows_the_block_size_of_the_engine() {
         let mut rig = Rig::with_block(block);
         rig.enable(true, 1.0);
         rig.engage();
-        let status = rig.handle.shared().noise.status();
+        let status = rig.handle.shared().noise[0].status();
         assert_eq!(status.delay_frames as usize, LATENCY + HOP + block + 96);
         assert_eq!(status.misses, 0);
         let from = rig.out.len();
@@ -430,11 +433,11 @@ fn a_block_bigger_than_the_old_margin_is_cleaned_without_misses() {
     let mut rig = Rig::with_block(2048);
     rig.enable(true, 1.0);
     rig.engage();
-    assert_eq!(rig.handle.shared().noise.status().delay_frames as usize, LATENCY + HOP + 2048 + 96);
+    assert_eq!(rig.handle.shared().noise[0].status().delay_frames as usize, LATENCY + HOP + 2048 + 96);
     let from = rig.out.len();
     rig.run(8 * 2048);
     rig.assert_cleaned(from, rig.out.len(), 1.0);
-    assert_eq!(rig.handle.shared().noise.status().misses, 0);
+    assert_eq!(rig.handle.shared().noise[0].status().misses, 0);
 }
 
 #[test]
@@ -446,22 +449,22 @@ fn smaller_blocks_keep_the_delay_and_bigger_ones_restart_the_insert_with_a_longe
     for block in [128, 64, 200, 256, 100] {
         rig.block = block;
         rig.run(2000);
-        assert_eq!(rig.handle.shared().noise.status().delay_frames as usize, first);
-        assert_eq!(rig.handle.shared().noise.status().state, NoiseState::Active);
+        assert_eq!(rig.handle.shared().noise[0].status().delay_frames as usize, first);
+        assert_eq!(rig.handle.shared().noise[0].status().state, NoiseState::Active);
     }
     let from = rig.out.len();
     rig.run(2000);
     rig.assert_cleaned_after(from, rig.out.len(), 1.0, first);
-    assert_eq!(rig.handle.shared().noise.status().misses, 0);
+    assert_eq!(rig.handle.shared().noise[0].status().misses, 0);
 
     rig.block = 1024;
-    rig.run_until("the longer delay", |rig| rig.handle.shared().noise.status().delay_frames as usize == rig.delay());
+    rig.run_until("the longer delay", |rig| rig.handle.shared().noise[0].status().delay_frames as usize == rig.delay());
     rig.engage();
-    let misses = rig.handle.shared().noise.status().misses;
+    let misses = rig.handle.shared().noise[0].status().misses;
     let from = rig.out.len();
     rig.run(6000);
     rig.assert_cleaned(from, rig.out.len(), 1.0);
-    assert_eq!(rig.handle.shared().noise.status().misses, misses);
+    assert_eq!(rig.handle.shared().noise[0].status().misses, misses);
     rig.assert_smooth(BLOCK * 2);
 }
 
@@ -469,9 +472,9 @@ fn smaller_blocks_keep_the_delay_and_bigger_ones_restart_the_insert_with_a_longe
 fn a_delay_that_does_not_fit_fails_and_leaves_the_mic_dry() {
     let mut rig = Rig::with_block(16_000);
     rig.enable(true, 1.0);
-    rig.run_until("the failure", |rig| rig.handle.shared().noise.status().state == NoiseState::Failed);
+    rig.run_until("the failure", |rig| rig.handle.shared().noise[0].status().state == NoiseState::Failed);
     rig.run(32_000);
-    assert_eq!(rig.handle.shared().noise.status().delay_frames, 0);
+    assert_eq!(rig.handle.shared().noise[0].status().delay_frames, 0);
     rig.assert_undelayed(0, rig.out.len());
 }
 
@@ -481,7 +484,7 @@ fn an_input_overflow_ends_in_failed_and_is_tried_again_only_after_off_and_on() {
     rig.enable(true, 1.0);
     rig.engage();
     rig.probe.hold.store(true, Ordering::Relaxed);
-    rig.run_until("the failure", |rig| rig.handle.shared().noise.status().state == NoiseState::Failed);
+    rig.run_until("the failure", |rig| rig.handle.shared().noise[0].status().state == NoiseState::Failed);
     rig.probe.hold.store(false, Ordering::Relaxed);
     rig.run(8 * 2048);
     let loads = rig.probe.loads.load(Ordering::Relaxed);
@@ -489,9 +492,9 @@ fn an_input_overflow_ends_in_failed_and_is_tried_again_only_after_off_and_on() {
         rig.enable(true, 0.5);
         rig.run(2048);
     }
-    assert_eq!(rig.handle.shared().noise.status().state, NoiseState::Failed);
+    assert_eq!(rig.handle.shared().noise[0].status().state, NoiseState::Failed);
     assert_eq!(rig.probe.loads.load(Ordering::Relaxed), loads);
-    assert_eq!(rig.handle.shared().noise.status().delay_frames, 0);
+    assert_eq!(rig.handle.shared().noise[0].status().delay_frames, 0);
     rig.wait_for("the worker to stop", || rig.probe.dropped.load(Ordering::Relaxed));
 
     rig.enable(false, 1.0);
@@ -519,17 +522,17 @@ fn turning_it_on_and_off_at_any_moment_ends_up_wanted_and_attached() {
     let factory = Arc::clone(&rig.factory);
     let toggler = thread::spawn(move || {
         for i in 0..400 {
-            shared.noise.set(i % 2 == 1, 1.0, &factory);
+            shared.noise[0].set(i % 2 == 1, 1.0, &factory);
             thread::sleep(Duration::from_micros(150 + 37 * (i % 7)));
         }
-        shared.noise.set(true, 1.0, &factory);
+        shared.noise[0].set(true, 1.0, &factory);
     });
     while !toggler.is_finished() {
         rig.step(true);
     }
     toggler.join().unwrap();
     rig.engage();
-    assert_eq!(rig.handle.shared().noise.status().state, NoiseState::Active);
+    assert_eq!(rig.handle.shared().noise[0].status().state, NoiseState::Active);
 }
 
 #[test]
@@ -539,7 +542,7 @@ fn a_denoiser_error_plays_the_delayed_dry_signal_and_counts_misses() {
     rig.engage();
     rig.probe.fail.store(true, Ordering::Relaxed);
     rig.run(2 * rig.delay());
-    assert!(rig.handle.shared().noise.status().misses > 0);
+    assert!(rig.handle.shared().noise[0].status().misses > 0);
     let end = rig.out.len();
     rig.assert_dry_delayed(end - 1000, end);
 
@@ -555,9 +558,9 @@ fn the_warm_up_after_a_start_is_not_a_miss() {
     let mut rig = Rig::new();
     rig.probe.hold.store(true, Ordering::Relaxed);
     rig.enable(true, 1.0);
-    rig.run_until("the insert to run", |rig| rig.handle.shared().noise.status().delay_frames > 0);
+    rig.run_until("the insert to run", |rig| rig.handle.shared().noise[0].status().delay_frames > 0);
     rig.run(2 * rig.delay());
-    assert_eq!(rig.handle.shared().noise.status().misses, 0);
+    assert_eq!(rig.handle.shared().noise[0].status().misses, 0);
     rig.probe.hold.store(false, Ordering::Relaxed);
     rig.engage();
 }
@@ -568,7 +571,7 @@ fn an_off_and_on_during_the_fade_of_a_failed_insert_tries_again() {
     rig.enable(true, 1.0);
     rig.engage();
     rig.probe.hold.store(true, Ordering::Relaxed);
-    rig.run_until("the failure", |rig| rig.handle.shared().noise.status().state == NoiseState::Failed);
+    rig.run_until("the failure", |rig| rig.handle.shared().noise[0].status().state == NoiseState::Failed);
     let loads = rig.probe.loads.load(Ordering::Relaxed);
     rig.enable(false, 1.0);
     rig.enable(true, 1.0);
@@ -578,4 +581,17 @@ fn an_off_and_on_during_the_fade_of_a_failed_insert_tries_again() {
     let from = rig.out.len();
     rig.run(3000);
     rig.assert_cleaned(from, rig.out.len(), 1.0);
+}
+
+#[test]
+fn the_miss_count_starts_again_for_an_insert_given_to_another_effect() {
+    let mut rig = Rig::new();
+    rig.enable(true, 1.0);
+    rig.engage();
+    rig.probe.hold.store(true, Ordering::Relaxed);
+    rig.run(4 * rig.delay());
+    assert!(rig.handle.shared().noise[0].status().misses > 0);
+    rig.handle.shared().noise[0].reset_misses();
+    assert_eq!(rig.handle.shared().noise[0].status().misses, 0);
+    rig.probe.hold.store(false, Ordering::Relaxed);
 }

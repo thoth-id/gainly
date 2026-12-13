@@ -4,11 +4,11 @@
 mod appearance;
 mod command;
 mod devices;
+mod effects;
 mod discord;
 mod hardware;
 mod media;
 mod messages;
-mod noise_suppression;
 mod now_playing;
 mod persist;
 mod sound;
@@ -20,13 +20,15 @@ mod video_command;
 pub use appearance::{Appearance, ColorId, IconId};
 pub use command::{Command, CommandError, DeviceRole, MAX_CHANNELS, apply};
 pub use devices::MAX_REMEMBERED;
+pub use effects::{
+    DEFAULT_NOISE_STRENGTH, Effect, EffectKind, EffectParams, EffectStatus, MAX_EFFECTS_PER_CHANNEL, MAX_GAIN_DB, MAX_NOISE_SUPPRESSION, NoiseState,
+};
 pub use discord::{Discord, DiscordDevice, DiscordStatus};
 pub use hardware::{HardwareLevel, HardwareVolume, PlayingChannel, choose_target};
 pub use media::{MediaPause, PauseHow, PausedMedia, SkipReason, SkippedMedia};
 pub use messages::{
-    ClientMessage, CommandResponse, ImageUploadResponse, Meters, MixMeters, PROTOCOL_VERSION, ServerMessage, SoundUploadResponse,
+    ClientMessage, CommandResponse, EffectMeters, ImageUploadResponse, Meters, MixMeters, PROTOCOL_VERSION, ServerMessage, SoundUploadResponse,
 };
-pub use noise_suppression::{DEFAULT_NOISE_STRENGTH, NoiseState, NoiseSuppression};
 pub use now_playing::{MediaAction, NowPlaying, Player, PlayerCapabilities, PlayerHint, PlayerSource, PlayerState};
 pub use persist::{LoadOutcome, LoadSource, STATE_VERSION, StateStore};
 pub use sound::{
@@ -61,10 +63,7 @@ mod now_playing_tests;
 mod discord_tests;
 
 #[cfg(test)]
-mod mic_gain_tests;
-
-#[cfg(test)]
-mod noise_suppression_tests;
+mod effect_tests;
 
 #[cfg(test)]
 mod talk_tests;

@@ -4,6 +4,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use audio::bridge::{BridgeConfig, bridge};
+use audio::chain::Stage;
 use audio::engine::{Command, engine};
 use audio::frames::{CHANNELS, SAMPLE_RATE};
 use audio::noise::NoiseState;
@@ -22,7 +23,9 @@ fn the_insert_turns_steady_noise_down_with_the_real_model() {
     let (mut mic, consumer, _) = bridge(&config).unwrap();
     assert!(handle.send(Command::SetInput(MIC_SLOT, Some(Box::new(consumer)))).is_ok());
     handle.shared().params.set_target(MIC_SLOT, Mix::Chat, 1.0);
-    handle.shared().noise.set(true, 1.0, &denoise::factory());
+    handle.shared().chains.set_layout(MIC_SLOT, &[Stage::Noise(0)]);
+    handle.shared().chains.set_noise_used(0, true);
+    handle.shared().noise[0].set(true, 1.0, &denoise::factory());
 
     let mut state = 0x2545_f491_u32;
     let (mut heard, mut played) = (Vec::new(), Vec::new());
@@ -30,7 +33,7 @@ fn the_insert_turns_steady_noise_down_with_the_real_model() {
     let mut active_at = None;
     while active_at.is_none_or(|at| heard.len() < at + SAMPLE_RATE as usize) {
         assert!(started.elapsed() < Duration::from_secs(20), "the insert never became active");
-        if active_at.is_none() && handle.shared().noise.status().state == NoiseState::Active {
+        if active_at.is_none() && handle.shared().noise[0].status().state == NoiseState::Active {
             active_at = Some(heard.len());
         }
         let block: Vec<f32> = (0..BLOCK)

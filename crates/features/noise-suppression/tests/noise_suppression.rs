@@ -9,7 +9,7 @@ use control::driver::DriverProfile;
 use control::testing::*;
 use control::{Control, CoreHandle, Message, Request, submitter};
 use feature_noise_suppression::NoiseSuppression;
-use model::{Command, NoiseState, State, StateStore};
+use model::{Command, Effect, EffectKind, EffectParams, EffectStatus, NoiseState, State, StateStore};
 
 const HOP: usize = 480;
 
@@ -104,42 +104,63 @@ impl Drop for Running {
     }
 }
 
+fn mic_noise(state: &State) -> &Effect {
+    state.channel("mic").unwrap().effects.iter().find(|e| e.kind == EffectKind::NoiseSuppression).expect("a noise suppression effect")
+}
+
+fn status(state: &State) -> EffectStatus {
+    mic_noise(state).status.expect("a status")
+}
+
 #[test]
 fn turning_it_on_loads_the_engine_and_publishes_the_state_and_the_latency() {
     let run = Running::start("noise-on", silence(), |_| {});
-    assert_eq!(run.core.state().noise_suppression.state, NoiseState::Off);
+    assert_eq!(status(&run.core.state()).state, NoiseState::Off);
     run.send(Command::SetNoiseSuppression { enabled: Some(true), strength: Some(0.5) });
-    run.pump_until("the engine to play", |s| s.noise_suppression.state == NoiseState::Active);
-    let noise = run.core.state().noise_suppression.clone();
-    assert!(noise.enabled && noise.strength == 0.5);
-    assert!(noise.latency_ms >= 20, "two hops of 10 ms: {}", noise.latency_ms);
+    run.pump_until("the engine to play", |s| status(s).state == NoiseState::Active);
+    let state = run.core.state();
+    let noise = mic_noise(&state);
+    assert!(noise.enabled && noise.params == EffectParams::NoiseSuppression { strength: 0.5 });
+    assert!(status(&state).latency_ms >= 20, "two hops of 10 ms: {}", status(&state).latency_ms);
 
     run.send(Command::SetNoiseSuppression { enabled: Some(false), strength: None });
-    run.pump_until("the engine to stop", |s| s.noise_suppression.state == NoiseState::Off);
-    assert_eq!(run.core.state().noise_suppression.latency_ms, 0);
+    run.pump_until("the engine to stop", |s| status(s).state == NoiseState::Off);
+    assert_eq!(status(&run.core.state()).latency_ms, 0);
 }
 
 #[test]
 fn a_stored_wish_is_applied_at_start() {
     let run = Running::start("noise-stored", silence(), |rig| {
-        rig.state.noise_suppression.enabled = true;
+        let mic = rig.state.channels.iter_mut().find(|c| c.id == "mic").unwrap();
+        mic.effects.iter_mut().find(|e| e.kind == EffectKind::NoiseSuppression).unwrap().enabled = true;
     });
-    run.pump_until("the engine to play", |s| s.noise_suppression.state == NoiseState::Active);
+    run.pump_until("the engine to play", |s| status(s).state == NoiseState::Active);
 }
 
 #[test]
 fn a_model_that_cannot_load_shows_as_failed() {
     let run = Running::start("noise-failed", failing(), |_| {});
     run.send(Command::SetNoiseSuppression { enabled: Some(true), strength: None });
-    run.pump_until("the failure", |s| s.noise_suppression.state == NoiseState::Failed);
-    assert!(run.core.state().noise_suppression.enabled, "the wish stays");
+    run.pump_until("the failure", |s| status(s).state == NoiseState::Failed);
+    assert!(mic_noise(&run.core.state()).enabled, "the wish stays");
+}
+
+#[test]
+fn a_second_noise_suppression_effect_gets_its_own_status_and_insert() {
+    let run = Running::start("noise-second", silence(), |_| {});
+    run.send(Command::SetNoiseSuppression { enabled: Some(true), strength: None });
+    run.send(Command::AddEffect { channel: "mic".to_string(), kind: EffectKind::NoiseSuppression, index: None });
+    run.pump_until("both inserts to play", |s| {
+        let effects: Vec<&Effect> = s.channels.iter().flat_map(|c| &c.effects).filter(|e| e.kind == EffectKind::NoiseSuppression).collect();
+        effects.len() == 2 && effects.iter().all(|e| e.status.is_some_and(|status| status.state == NoiseState::Active))
+    });
 }
 
 #[test]
 fn an_idle_engine_does_not_change_the_revision() {
     let run = Running::start("noise-quiet", silence(), |_| {});
     run.send(Command::SetNoiseSuppression { enabled: Some(true), strength: None });
-    run.pump_until("the engine to play", |s| s.noise_suppression.state == NoiseState::Active);
+    run.pump_until("the engine to play", |s| status(s).state == NoiseState::Active);
     let revision = run.core.state().revision;
     let until = Instant::now() + Duration::from_millis(800);
     while Instant::now() < until {

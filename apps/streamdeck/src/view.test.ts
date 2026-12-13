@@ -1,11 +1,13 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { ICON_PATHS, type Discord, type Meters, type Mix, type MixId, type State } from "@app/client";
+import { ICON_PATHS, type Discord, type Effect, type Meters, type Mix, type MixId, type State } from "@app/client";
 import { brand } from "./generated/brand.ts";
 import { dialCard, dialDelta, dialGauge, dialIcon, dialView, keyImage, meterPercent, mixMuteKeyView, muteKeyView, nextMix, sceneCommand, sceneKeyView, soundCommand, soundKeyImage, soundKeyView, statusImage, stopAllSoundsKeyView, listenCommand, listenKeyView, nextListen, pauseMediaCommand, pauseMediaKeyView, inspectorCommand, privacyCommand, privacyKeyView, noiseCommand, noiseKeyCard, noiseKeyImage, noiseKeyView, talkCommand, talkKeyCard, talkKeyImage, talkKeyView, keyCard, soundKeyCard, stateKeyCard, openUiCard, statusCard, talkMixes, TalkGesture, TAP_MS, VIRTUAL_CHAT_UID, discordDeafenCommand, discordDeafenKeyView, discordDevicesCommand, discordDevicesKeyView, discordMuteCommand, discordMuteKeyView, resolveDiscordDevice } from "./view.ts";
 
 const send = (volume: number, muted: boolean) => ({ volume, muted });
 const idle = { active: false, reasons: [] };
+const noiseEffect: Effect = { id: "mic-noise", kind: "noiseSuppression", enabled: false, params: { strength: 0.7 }, status: { state: "off", latencyMs: 0, misses: 0 } };
+const gainEffect: Effect = { id: "mic-gain", kind: "gain", enabled: true, params: { db: 0 } };
 
 const state: State = {
 	revision: 3,
@@ -13,7 +15,7 @@ const state: State = {
 	engine: { running: true, driverInstalled: true, sampleRate: 48000, xruns: 0, message: null },
 	devices: { inputs: [], outputs: [], own: [], info: {}, icons: {} },
 	selection: { micUid: null, personalOutputUid: null },
-	mic: { enabled: true, gainDb: 0, gainEnabled: true, ...idle },
+	mic: { enabled: true, ...idle },
 	overrides: [],
 	runningApps: [],
 	dialMix: "chat",
@@ -28,6 +30,7 @@ const state: State = {
 			sends: { personal: send(1, false), chat: send(0.5, true), stream: send(0.25, false) },
 			appearance: { icon: null, color: null },
 			capture: idle,
+			effects: [noiseEffect, gainEffect],
 		},
 		{
 			id: "alerts",
@@ -36,6 +39,7 @@ const state: State = {
 			sends: { personal: send(1, false), chat: send(1, true), stream: send(1, true) },
 			appearance: { icon: null, color: null },
 			capture: idle,
+			effects: [],
 		},
 		{
 			id: "music",
@@ -44,6 +48,7 @@ const state: State = {
 			sends: { personal: send(1, false), chat: send(1, false), stream: send(1, false) },
 			appearance: { icon: "music", color: "purple" },
 			capture: idle,
+			effects: [],
 		},
 	],
 	mixes: [
@@ -58,7 +63,6 @@ const state: State = {
 	playing: [],
 	talk: { pushToTalk: [], active: null, mutedSpeech: false },
 	privacy: { enabled: false, sceneId: null },
-	noiseSuppression: { enabled: false, strength: 0.7, state: "off", latencyMs: 0, misses: 0 },
 	mediaPause: { paused: [], skipped: [] },
 	nowPlaying: { watching: false, players: [], updatedAt: 0 },
 	discord: { status: "off", message: null, configured: false, inputId: null, outputId: null, inputDevices: [], outputDevices: [], mute: false, deaf: false },
@@ -133,6 +137,7 @@ test("dial view uses the dial mix and its post-fader send meter", () => {
 		mixes: { personal: [-120, -120], chat: [-120, -120], stream: [-120, -120] },
 		sends: { mic: { personal: [0, 0], chat: [-30, -60], stream: [0, 0] } },
 		sounds: {},
+		effects: {},
 	};
 	assert.deepEqual(dialView(state, meters, { channel: "mic" }), {
 		kind: "ready",
@@ -431,8 +436,13 @@ test("the press that ends a latched talk stops it and ignores its release", () =
 	assert.equal(gesture.down(false), "start");
 });
 
-function withNoise(patch: Partial<State["noiseSuppression"]>): State {
-	return { ...state, noiseSuppression: { ...state.noiseSuppression, ...patch } };
+type NoisePatch = { enabled?: boolean } & Partial<NonNullable<Effect["status"]>>;
+
+// The Mic chain with its noise suppression effect changed.
+function withNoise({ enabled, ...status }: NoisePatch, chain: "default" | "reversed" | "without" = "default"): State {
+	const changed: Effect = { ...noiseEffect, enabled: enabled ?? noiseEffect.enabled, status: { ...noiseEffect.status!, ...status } };
+	const effects = chain === "without" ? [gainEffect] : chain === "reversed" ? [gainEffect, changed] : [changed, gainEffect];
+	return { ...state, channels: state.channels.map((channel) => (channel.id === "mic" ? { ...channel, effects } : channel)) };
 }
 
 test("the noise key shows off, loading, on and failed", () => {
@@ -457,6 +467,25 @@ test("the noise command toggles the stored setting and a failed key turns it off
 	assert.deepEqual(noiseCommand(withNoise({ enabled: true, state: "active" })), { type: "setNoiseSuppression", enabled: false });
 	assert.deepEqual(noiseCommand(withNoise({ enabled: true, state: "failed" })), { type: "setNoiseSuppression", enabled: false });
 	assert.equal(noiseCommand(null), null);
+});
+
+test("the noise key and command follow the Mic chain whatever the order, and a chain without the effect shows off", () => {
+	const reversed = withNoise({ enabled: true, state: "active" }, "reversed");
+	assert.deepEqual(noiseKeyView(reversed), { kind: "ready", label: "Noise", status: "active" });
+	assert.deepEqual(noiseCommand(reversed), { type: "setNoiseSuppression", enabled: false });
+	const without = withNoise({}, "without");
+	assert.deepEqual(noiseKeyView(without), { kind: "ready", label: "Noise", status: "off" });
+	assert.deepEqual(noiseCommand(without), { type: "setNoiseSuppression", enabled: true });
+});
+
+test("a noise suppression effect on another channel does not move the noise key", () => {
+	const elsewhere: State = {
+		...state,
+		channels: state.channels.map((channel) =>
+			channel.id === "music" ? { ...channel, effects: [{ id: "music-noise", kind: "noiseSuppression", enabled: true, params: { strength: 1 }, status: { state: "active", latencyMs: 40, misses: 0 } }] } : channel,
+		),
+	};
+	assert.deepEqual(noiseKeyView(elsewhere), { kind: "ready", label: "Noise", status: "off" });
 });
 
 test("privacy key and command toggle setPrivacy", () => {

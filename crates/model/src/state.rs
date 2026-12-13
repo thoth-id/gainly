@@ -5,12 +5,12 @@ use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
 use crate::appearance::{Appearance, IconId};
+use crate::effects::{Effect, default_mic_chain};
 use crate::hardware::HardwareVolume;
 use crate::media::MediaPause;
 use crate::discord::Discord;
 use crate::now_playing::NowPlaying;
 use crate::sound::Sound;
-use crate::noise_suppression::NoiseSuppression;
 use crate::talk::{Privacy, Talk};
 use crate::video::{VideoRuntime, VideoState};
 
@@ -128,6 +128,10 @@ pub struct Channel {
     /// Runtime only: never stored. Soundboard channels are never captured.
     #[serde(default)]
     pub capture: CaptureStatus,
+    /// The effect chain, first to last, applied right after the input is read (ADR-0042).
+    /// Missing in files saved before effects existed.
+    #[serde(default)]
+    pub effects: Vec<Effect>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, TS)]
@@ -315,28 +319,11 @@ pub struct MicStatus {
     /// What wants the mic now. Empty while idle, and while the mic is held open after the last need ended. Runtime only.
     #[serde(default)]
     pub reasons: Vec<CaptureReason>,
-    /// Makeup gain after noise suppression, 0 to 20 dB, the same in every mix (ADR-0041). Stored.
-    #[serde(default)]
-    pub gain_db: f32,
-    /// Off treats the gain as 0 dB and keeps the value; the limiter stays on. Stored.
-    #[serde(default = "default_gain_enabled")]
-    pub gain_enabled: bool,
-}
-
-pub(crate) fn default_gain_enabled() -> bool {
-    true
-}
-
-impl MicStatus {
-    /// The gain the engine applies: 0 dB while the gain is switched off.
-    pub fn effective_gain_db(&self) -> f32 {
-        if self.gain_enabled { self.gain_db } else { 0.0 }
-    }
 }
 
 impl Default for MicStatus {
     fn default() -> MicStatus {
-        MicStatus { enabled: true, active: false, reasons: Vec::new(), gain_db: 0.0, gain_enabled: true }
+        MicStatus { enabled: true, active: false, reasons: Vec::new() }
     }
 }
 
@@ -409,9 +396,6 @@ pub struct State {
     pub talk: Talk,
     #[serde(default)]
     pub privacy: Privacy,
-    /// Noise suppression on the mic: the stored settings and how the engine is doing (ADR-0040).
-    #[serde(default)]
-    pub noise_suppression: NoiseSuppression,
     pub sounds: Vec<Sound>,
     /// Ids of the sounds playing now. Runtime only: never stored.
     #[serde(default)]
@@ -457,6 +441,7 @@ impl State {
             sends: Sends::default(),
             appearance: Appearance::default(),
             capture: CaptureStatus::default(),
+            effects: default_mic_chain(),
         };
         let mut system = Channel {
             id: SYSTEM_CHANNEL_ID.to_string(),
@@ -465,6 +450,7 @@ impl State {
             sends: Sends::default(),
             appearance: Appearance::default(),
             capture: CaptureStatus::default(),
+            effects: Vec::new(),
         };
         system.sends.chat.muted = true;
         let soundboard = State::default_soundboard_channel();
@@ -493,7 +479,6 @@ impl State {
             video: VideoState::default(),
             talk: Talk::default(),
             privacy: Privacy::default(),
-            noise_suppression: NoiseSuppression::default(),
             sounds: Vec::new(),
             playing: Vec::new(),
             media_pause: MediaPause::default(),
@@ -555,6 +540,7 @@ impl State {
             sends: Sends::default(),
             appearance: Appearance::default(),
             capture: CaptureStatus::default(),
+            effects: Vec::new(),
         };
         alerts.sends.chat.muted = true;
         alerts.sends.stream.muted = true;
@@ -569,6 +555,7 @@ impl State {
             sends: Sends::default(),
             appearance: Appearance::default(),
             capture: CaptureStatus::default(),
+            effects: Vec::new(),
         }
     }
 

@@ -10,15 +10,17 @@ use std::sync::Arc;
 use std::thread;
 use std::time::{Duration, Instant};
 
+use audio::chain::{NOISE_POOL, Stage};
 use audio::denoiser::DenoiserFactory;
+use audio::dynamics::db_to_gain;
 use audio::engine::Shared;
 use audio::frames::SAMPLE_RATE;
 use audio::gain::{to_dbfs, volume_to_gain};
 use audio::noise::NoiseStatus;
-use audio::params::{MAX_CHANNELS, MIC_SLOT, Mix as AudioMix, SOUNDBOARD_SLOT};
+use audio::params::{MAX_CHANNELS, MAX_EFFECTS, MIC_SLOT, Mix as AudioMix, SOUNDBOARD_SLOT};
 use model::{
-    CaptureStatus, Channel, ChannelKind, Device, DeviceRole, HardwareLevel, HardwareVolume, Meters, MixId, MixMeters, OwnDevice,
-    NoiseState, PlayingChannel, RunningApp, State, choose_target,
+    CaptureStatus, Channel, ChannelKind, Device, DeviceRole, EffectKind, EffectMeters, EffectParams, HardwareLevel, HardwareVolume, Meters, MixId,
+    MixMeters, OwnDevice, PlayingChannel, RunningApp, State, choose_target,
 };
 use platform::{Bluetooth, DeviceInfo, Direction, OutputLevel};
 
@@ -86,8 +88,11 @@ pub struct AudioRuntime {
     personal_applied: u64,
     personal_uid: Option<String>,
     personal_sent: Option<LevelWish>,
-    /// Mic noise suppression as last asked for, applied to every engine the worker builds (ADR-0040).
-    mic_noise: (bool, f32),
+    /// The effect each insert of the noise suppression pool works for (ADR-0042). Kept across
+    /// engines: the settings are applied again to every engine the worker builds.
+    pool: [Option<String>; NOISE_POOL],
+    /// Inserts given to another effect whose miss count has not been started again yet.
+    fresh: [bool; NOISE_POOL],
     denoiser: DenoiserFactory,
 }
 
@@ -131,7 +136,8 @@ impl AudioRuntime {
             personal_applied: 0,
             personal_uid: None,
             personal_sent: None,
-            mic_noise: (false, 1.0),
+            pool: Default::default(),
+            fresh: [false; NOISE_POOL],
             denoiser: denoise::factory(),
         })
     }
@@ -141,23 +147,64 @@ impl AudioRuntime {
         self.denoiser = factory;
     }
 
-    /// Turns noise suppression on the mic on or off and sets its strength, 0 to 1. Loading the
-    /// model happens on a worker thread; `mic_noise_status` shows when it is playing. The wish is
-    /// kept and applied again whenever the engine is rebuilt.
-    pub fn set_mic_noise_suppression(&mut self, enabled: bool, strength: f32) {
-        self.mic_noise = (enabled, strength);
-        self.apply_mic_noise();
+    /// State, delay and missed frames of a noise suppression effect, or none while it has no
+    /// insert or there is no engine.
+    pub fn noise_status(&self, effect: &str) -> Option<NoiseStatus> {
+        let index = self.pool.iter().position(|id| id.as_deref() == Some(effect))?;
+        self.shared().map(|shared| shared.noise[index].status())
     }
 
-    /// State, delay and missed frames of noise suppression, or none while there is no engine.
-    pub fn mic_noise_status(&self) -> Option<NoiseStatus> {
-        self.shared().map(|shared| shared.noise.status())
-    }
-
-    fn apply_mic_noise(&self) {
-        let (enabled, strength) = self.mic_noise;
-        if let Some(shared) = self.shared() {
-            shared.noise.set(enabled, strength, &self.denoiser);
+    /// Gives each noise suppression effect an insert of the pool and writes every chain, with its
+    /// gains, into the engine. Loading a model happens on the insert's worker thread: `noise_status`
+    /// shows when it plays.
+    fn apply_chains(&mut self, state: &State) {
+        let noise = |effect: &&model::Effect| effect.kind == EffectKind::NoiseSuppression;
+        let wanted: Vec<&model::Effect> = state.channels.iter().flat_map(|c| &c.effects).filter(noise).collect();
+        for (index, entry) in self.pool.iter_mut().enumerate() {
+            if entry.as_ref().is_some_and(|id| !wanted.iter().any(|e| &e.id == id)) {
+                *entry = None;
+                self.fresh[index] = true;
+            }
+        }
+        for effect in &wanted {
+            if !self.pool.iter().any(|id| id.as_ref() == Some(&effect.id)) {
+                if let Some(index) = self.pool.iter().position(|id| id.is_none()) {
+                    self.pool[index] = Some(effect.id.clone());
+                    self.fresh[index] = true;
+                }
+            }
+        }
+        let Some(shared) = self.report.as_ref().and_then(|r| r.master.as_ref()).map(|m| &m.shared) else { return };
+        for (index, fresh) in self.fresh.iter_mut().enumerate() {
+            if std::mem::take(fresh) {
+                shared.noise[index].reset_misses();
+            }
+        }
+        for (index, id) in self.pool.iter().enumerate() {
+            let effect = wanted.iter().find(|e| Some(&e.id) == id.as_ref());
+            shared.chains.set_noise_used(index, effect.is_some());
+            let (enabled, strength) = match effect.map(|e| e.params) {
+                Some(EffectParams::NoiseSuppression { strength }) => (effect.is_some_and(|e| e.enabled), strength),
+                _ => (false, 1.0),
+            };
+            shared.noise[index].set(enabled, strength, &self.denoiser);
+        }
+        for channel in &state.channels {
+            let Some(slot) = self.slots.get(&channel.id).copied() else { continue };
+            let stages: Vec<Stage> = channel
+                .effects
+                .iter()
+                .filter_map(|effect| match effect.kind {
+                    EffectKind::Gain => Some(Stage::Gain),
+                    EffectKind::NoiseSuppression => self.pool.iter().position(|id| id.as_ref() == Some(&effect.id)).map(Stage::Noise),
+                })
+                .collect();
+            shared.chains.set_layout(slot, &stages);
+            for (position, effect) in channel.effects.iter().enumerate().take(MAX_EFFECTS) {
+                if effect.kind == EffectKind::Gain {
+                    shared.chains.set_gain(slot, position, db_to_gain(effect.effective_gain_db()));
+                }
+            }
         }
     }
 
@@ -272,6 +319,7 @@ impl AudioRuntime {
                         shared.params.set_target(slot, audio_mix(mix), 0.0);
                         shared.params.set_send_gain(slot, audio_mix(mix), 0.0);
                     }
+                    shared.chains.set_layout(slot, &[]);
                 }
             }
         }
@@ -294,10 +342,7 @@ impl AudioRuntime {
 
     /// Writes channel and mix volumes and mutes into the engine's gain targets. Cheap: no device calls.
     pub fn apply_params(&mut self, state: &State) {
-        self.apply_mic_noise();
-        if let Some(shared) = self.shared() {
-            shared.params.set_mic_gain_db(state.mic.effective_gain_db());
-        }
+        self.apply_chains(state);
         self.send_level(state);
         let device_volume = self.personal_device_volume(state);
         let Some(shared) = self.shared() else { return };
@@ -641,17 +686,22 @@ impl AudioRuntime {
                     .map(|c| (c.id.clone(), MixMeters { personal: floor, chat: floor, stream: floor }))
                     .collect(),
                 sounds: HashMap::new(),
-                mic_denoised: None,
-                mic_processed: None,
-                mic_limiter_reduction_db: None,
+                effects: state.channels.iter().flat_map(|c| &c.effects).map(|e| (e.id.clone(), EffectMeters { peak: floor, limiter_reduction_db: (e.kind == EffectKind::Gain).then_some(0.0) })).collect(),
             };
         };
         let meters = &shared.meters;
         let db = |peak: [f32; 2]| [to_dbfs(peak[0]), to_dbfs(peak[1])];
-        let mic_denoised = db(meters.take_mic_denoised());
-        let mic_processed = db(meters.take_mic_processed());
-        let limiter_reduction = meters.take_mic_limiter();
-        let processed = state.noise_suppression.state == NoiseState::Active || state.mic.effective_gain_db() > 0.0;
+        let mut effects = HashMap::new();
+        for channel in &state.channels {
+            let Some(slot) = self.slots.get(&channel.id).copied() else { continue };
+            for position in 0..MAX_EFFECTS {
+                let (peak, reduction) = (db(meters.take_effect(slot, position)), meters.take_limiter(slot, position));
+                if let Some(effect) = channel.effects.get(position) {
+                    let limiter_reduction_db = (effect.kind == EffectKind::Gain).then_some(reduction);
+                    effects.insert(effect.id.clone(), EffectMeters { peak, limiter_reduction_db });
+                }
+            }
+        }
         Meters {
             channels: state
                 .channels
@@ -678,9 +728,7 @@ impl AudioRuntime {
                 })
                 .collect(),
             sounds: HashMap::new(),
-            mic_denoised: (state.noise_suppression.state == NoiseState::Active).then_some(mic_denoised),
-            mic_processed: processed.then_some(mic_processed),
-            mic_limiter_reduction_db: processed.then_some(limiter_reduction),
+            effects,
         }
     }
 

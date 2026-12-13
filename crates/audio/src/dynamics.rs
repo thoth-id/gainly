@@ -1,8 +1,8 @@
-//! Makeup gain and limiter on the mic, after the noise suppression insert (ADR-0041).
+//! The gain effect: makeup gain and an always-on limiter (ADR-0041, ADR-0042).
 //!
 //! The gain moves to its target with a one-pole smoother, so a change of the setting does not
-//! click. The limiter is a stereo-linked peak limiter with a short lookahead: the mic is delayed
-//! by `LOOKAHEAD_FRAMES` (1 ms) whether or not suppression is on, and the gain it needs for each
+//! click. The limiter is a stereo-linked peak limiter with a short lookahead: the signal is delayed
+//! by `LOOKAHEAD_FRAMES` (1 ms) whatever the gain, and the gain it needs for each
 //! frame is found before that frame is played. The gain applied is the average of an envelope
 //! over the lookahead; the envelope drops to the smallest gain any frame in the window needs and
 //! recovers with `RELEASE_SECONDS`. That keeps the applied gain at or under what each frame
@@ -14,14 +14,14 @@ use crate::frames::{CHANNELS, SAMPLE_RATE};
 
 /// -1 dBFS.
 pub const CEILING: f32 = 0.891_250_94;
-/// Delay the mic gets, in frames.
+/// Delay the signal gets, in frames.
 pub const LOOKAHEAD_FRAMES: usize = 48;
 const RELEASE_SECONDS: f32 = 0.1;
 /// How close a smoothed value gets before it jumps to its target: closer than this, the f32
 /// step underflows and the value would stall short of it.
 const SNAP: f32 = 1e-3;
 const GAIN_SMOOTHING_SECONDS: f32 = 0.01;
-/// Top of the mic gain range, in dB.
+/// Top of the gain range, in dB.
 pub const MAX_GAIN_DB: f32 = 20.0;
 const WINDOW: usize = LOOKAHEAD_FRAMES + 1;
 
@@ -29,7 +29,7 @@ fn coefficient(seconds: f32) -> f32 {
     1.0 - (-1.0 / (seconds * SAMPLE_RATE as f32)).exp()
 }
 
-pub struct MicDynamics {
+pub struct GainBlock {
     gain: f32,
     gain_coefficient: f32,
     release_coefficient: f32,
@@ -42,9 +42,9 @@ pub struct MicDynamics {
     envelope_at: usize,
 }
 
-impl MicDynamics {
-    pub fn new() -> MicDynamics {
-        MicDynamics {
+impl GainBlock {
+    pub fn new() -> GainBlock {
+        GainBlock {
             gain: 1.0,
             gain_coefficient: coefficient(GAIN_SMOOTHING_SECONDS),
             release_coefficient: coefficient(RELEASE_SECONDS),
@@ -56,6 +56,12 @@ impl MicDynamics {
             needed_at: 0,
             envelope_at: 0,
         }
+    }
+
+    /// A block with nothing in its delay line whose gain starts at `gain` instead of unity, for
+    /// an effect that is put in a chain while its gain is not 0 dB.
+    pub fn starting_at(gain: f32) -> GainBlock {
+        GainBlock { gain, ..GainBlock::new() }
     }
 
     /// Applies the gain (linear, moving to `target` across the block) and the limiter to the
@@ -96,13 +102,13 @@ impl MicDynamics {
     }
 }
 
-impl Default for MicDynamics {
-    fn default() -> MicDynamics {
-        MicDynamics::new()
+impl Default for GainBlock {
+    fn default() -> GainBlock {
+        GainBlock::new()
     }
 }
 
-/// Linear gain of a mic gain in dB, clamped to the 0 to 20 dB range.
+/// Linear gain of a gain in dB, clamped to the 0 to 20 dB range.
 pub fn db_to_gain(db: f32) -> f32 {
     let db = if db.is_finite() { db.clamp(0.0, MAX_GAIN_DB) } else { 0.0 };
     10.0_f32.powf(db / 20.0)

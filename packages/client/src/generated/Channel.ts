@@ -2,6 +2,7 @@
 import type { Appearance } from "./Appearance";
 import type { CaptureStatus } from "./CaptureStatus";
 import type { ChannelKind } from "./ChannelKind";
+import type { Effect } from "./Effect";
 import type { Sends } from "./Sends";
 
 export type Channel = { id: string, name: string, kind: ChannelKind, sends: Sends, 
@@ -12,4 +13,9 @@ appearance: Appearance,
 /**
  * Runtime only: never stored. Soundboard channels are never captured.
  */
-capture: CaptureStatus, };
+capture: CaptureStatus, 
+/**
+ * The effect chain, first to last, applied right after the input is read (ADR-0042).
+ * Missing in files saved before effects existed.
+ */
+effects: Array<Effect>, };

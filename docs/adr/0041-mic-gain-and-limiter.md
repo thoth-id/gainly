@@ -1,6 +1,6 @@
 # 0041. Mic gain and an always-on limiter
 
-- Status: Accepted
+- Status: Accepted. ADR-0042 supersedes the parts that tie the gain and limiter to the Mic: it is now an effect that any channel can have, and `mic.gainDb`, `mic.gainEnabled` and the `mic*` meters are replaced by the effect chain and `meters.effects`.
 - Date: 2026-12-12
 
 ## Context

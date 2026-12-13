@@ -1,6 +1,6 @@
 # 0040. Noise suppression on the mic
 
-- Status: Accepted
+- Status: Accepted. ADR-0042 supersedes the parts that tie noise suppression to the Mic slot: it is now an effect that any channel can have.
 - Date: 2026-12-12
 
 ## Context

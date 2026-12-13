@@ -6,11 +6,11 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use rtrb::{Consumer, Producer, RingBuffer};
 
 use crate::bridge::{BridgeConsumer, BridgeProducer};
+use crate::chain::{ChainParams, Chains, NOISE_POOL, retire};
 use crate::frames::{CHANNELS, MAX_BLOCK_FRAMES, peak};
-use crate::mic_dynamics::MicDynamics;
 use crate::mixer::Mixer;
 use crate::noise::{MicInsert, NoiseSuppression};
-use crate::params::{MAX_CHANNELS, MIC_SLOT, MIX_COUNT, Meters, Mix, MixerParams, SOUNDBOARD_SLOT};
+use crate::params::{MAX_CHANNELS, MIX_COUNT, Meters, Mix, MixerParams, SOUNDBOARD_SLOT};
 use crate::shm::SharedInput;
 use crate::soundboard::{PlayingSounds, SoundControl, Voices};
 
@@ -24,11 +24,13 @@ pub struct Shared {
     pub playing: PlayingSounds,
     /// Soundboard commands. Only the control side locks it; the IO thread never does.
     pub sounds: Mutex<SoundControl>,
-    pub noise: NoiseSuppression,
+    /// The noise suppression pool: the control side assigns each insert to an effect of a chain.
+    pub noise: [NoiseSuppression; NOISE_POOL],
+    pub chains: ChainParams,
 }
 
 impl Shared {
-    fn new(sounds: SoundControl, noise: NoiseSuppression) -> Shared {
+    fn new(sounds: SoundControl, noise: [NoiseSuppression; NOISE_POOL]) -> Shared {
         Shared {
             params: MixerParams::new(),
             meters: Meters::new(),
@@ -36,6 +38,7 @@ impl Shared {
             playing: PlayingSounds::new(),
             sounds: Mutex::new(sounds),
             noise,
+            chains: ChainParams::new(),
         }
     }
 }
@@ -64,9 +67,7 @@ pub struct Engine {
     shared: Arc<Shared>,
     commands: Consumer<Command>,
     retired: Producer<Retired>,
-    inserts: Consumer<Box<MicInsert>>,
-    insert: Option<Box<MicInsert>>,
-    mic_dynamics: MicDynamics,
+    chains: Chains,
     inputs: [Option<Box<BridgeConsumer>>; MAX_CHANNELS],
     memory: [Option<Box<SharedInput>>; MAX_CHANNELS],
     /// Sample time after the last block, for callers that do not pass a time.
@@ -89,7 +90,9 @@ pub struct EngineHandle {
 
 pub fn engine() -> (Engine, EngineHandle) {
     let (voices, sounds) = Voices::new();
-    let (noise, inserts) = NoiseSuppression::new();
+    let (noise, inserts): (Vec<_>, Vec<_>) = (0..NOISE_POOL).map(|_| NoiseSuppression::new()).unzip();
+    let Ok(noise) = <[NoiseSuppression; NOISE_POOL]>::try_from(noise) else { unreachable!("the pool has a fixed size") };
+    let Ok(inserts) = <[Consumer<Box<MicInsert>>; NOISE_POOL]>::try_from(inserts) else { unreachable!("the pool has a fixed size") };
     let shared = Arc::new(Shared::new(sounds, noise));
     let (command_tx, command_rx) = RingBuffer::new(QUEUE_CAPACITY);
     let (retired_tx, retired_rx) = RingBuffer::new(QUEUE_CAPACITY);
@@ -98,9 +101,7 @@ pub fn engine() -> (Engine, EngineHandle) {
         shared: Arc::clone(&shared),
         commands: command_rx,
         retired: retired_tx,
-        inserts,
-        insert: None,
-        mic_dynamics: MicDynamics::new(),
+        chains: Chains::new(inserts),
         inputs: array::from_fn(|_| None),
         memory: array::from_fn(|_| None),
         clock: 0,
@@ -184,7 +185,6 @@ impl Engine {
         rest.fill(0.0);
 
         let stride = MAX_BLOCK_FRAMES * CHANNELS;
-        let mut insert_done = false;
         for (slot, (input, buffer)) in
             self.inputs.iter_mut().zip(self.input_buffers.chunks_exact_mut(stride)).enumerate()
         {
@@ -198,26 +198,12 @@ impl Engine {
             }
             let level = peak(buffer);
             self.shared.meters.record_channel(slot, level);
-            let sent = if slot == MIC_SLOT {
-                if let Some(insert) = self.insert.as_mut() {
-                    insert_done = insert.process(buffer, open);
-                }
-                self.shared.meters.record_mic_denoised(peak(buffer));
-                let reduction = self.mic_dynamics.process(buffer, self.shared.params.mic_gain());
-                self.shared.meters.record_mic_limiter(reduction);
-                let processed = peak(buffer);
-                self.shared.meters.record_mic_processed(processed);
-                processed
-            } else {
-                level
-            };
+            // The soundboard has no input to open: it always plays.
+            let live = open || slot == SOUNDBOARD_SLOT;
+            let sent = self.chains.process(slot, buffer, live, level, &self.shared, &mut self.retired);
             self.shared.meters.record_sends(slot, sent, self.shared.params.send_gains(slot));
         }
-        if insert_done {
-            if let Some(insert) = self.insert.take() {
-                self.retire(Retired::Insert(insert));
-            }
-        }
+        self.chains.retire_unused(&self.shared, &mut self.retired);
 
         let buffers = &self.input_buffers;
         let inputs: [&[f32]; MAX_CHANNELS] = array::from_fn(|slot| &buffers[slot * stride..slot * stride + samples]);
@@ -242,12 +228,7 @@ impl Engine {
 
     fn apply_commands(&mut self) {
         self.voices.apply_commands();
-        while let Ok(insert) = self.inserts.pop() {
-            if let Some(old) = self.insert.replace(insert) {
-                old.release();
-                self.retire(Retired::Insert(old));
-            }
-        }
+        self.chains.take_inserts(&mut self.retired);
         while let Ok(command) = self.commands.pop() {
             let retired = match command {
                 Command::SetInput(slot, bridge) => match self.inputs.get_mut(slot) {
@@ -268,10 +249,6 @@ impl Engine {
     }
 
     fn retire(&mut self, retired: Retired) {
-        // Dropping here would free memory on the IO thread; leaking is the lesser harm
-        // and the queue is sized so this does not happen.
-        if let Err(rtrb::PushError::Full(retired)) = self.retired.push(retired) {
-            mem::forget(retired);
-        }
+        retire(&mut self.retired, retired);
     }
 }

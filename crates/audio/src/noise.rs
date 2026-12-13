@@ -1,4 +1,4 @@
-//! The noise suppression insert on the Mic slot (ADR-0040). The audio thread downmixes the mic to
+//! The noise suppression insert (ADR-0040), one of the fixed pool a chain can use (ADR-0042). The audio thread downmixes the mic to
 //! mono, hands it to a worker thread that runs a `Denoiser` in hops, and plays the cleaned
 //! samples back after a fixed delay. It never waits for the worker: when a cleaned sample is not
 //! there in time it plays the equally delayed dry one, with a short crossfade on every switch.
@@ -134,6 +134,16 @@ impl NoiseSuppression {
         if queue.push(insert).is_err() {
             settings.attached.store(false, Ordering::SeqCst);
         }
+    }
+
+    /// Starts the miss count again, for an insert that now works for another effect.
+    pub fn reset_misses(&self) {
+        self.settings.misses.store(0, Ordering::Relaxed);
+    }
+
+    #[cfg(test)]
+    pub(crate) fn attached(&self) -> bool {
+        self.settings.attached.load(Ordering::SeqCst)
     }
 
     pub fn status(&self) -> NoiseStatus {
@@ -286,12 +296,46 @@ impl MicInsert {
                 self.settings.attached.store(true, Ordering::SeqCst);
                 done = false;
             } else {
-                self.release();
-                self.settings.engaged.store(false, Ordering::Relaxed);
-                self.settings.delay_frames.store(0, Ordering::Relaxed);
+                self.detach();
             }
         }
         done
+    }
+
+    /// Lets go of the insert: the worker stops and the control side may attach a new one. Called
+    /// when the insert is retired, which happens while its channel plays nothing through it.
+    pub(crate) fn detach(&self) {
+        self.settings.attached.store(false, Ordering::SeqCst);
+        self.stop();
+    }
+
+    /// Stops the worker and clears the status, without touching `attached`: the control side may
+    /// have attached a new insert since it was cleared.
+    fn stop(&self) {
+        self.release();
+        self.settings.engaged.store(false, Ordering::Relaxed);
+        self.settings.delay_frames.store(0, Ordering::Relaxed);
+    }
+
+    /// Retires an insert the control side no longer uses, unless it takes it again meanwhile.
+    /// `used` is read after the insert is marked as not attached: `NoiseSuppression::set` only
+    /// skips attaching a new insert when it still sees the old one as attached, and the control
+    /// side marks the insert as used before it calls `set`, so one of the two always sees the other.
+    /// Returns whether the insert was detached.
+    pub(crate) fn detach_unless(&self, used: impl FnOnce() -> bool) -> bool {
+        self.settings.attached.store(false, Ordering::SeqCst);
+        if used() {
+            self.settings.attached.store(true, Ordering::SeqCst);
+            return false;
+        }
+        self.stop();
+        true
+    }
+
+    /// Forgets the signal heard so far, as when the input closes. For an insert that moves to
+    /// another channel.
+    pub(crate) fn restart(&mut self) {
+        self.stop_running();
     }
 
     fn start(&mut self, frames: usize) {
